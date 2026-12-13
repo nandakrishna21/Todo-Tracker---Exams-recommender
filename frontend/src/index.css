@@ -1,0 +1,271 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f4f5fb;
+  --body-glow: radial-gradient(1200px 600px at 100% -10%, rgba(99, 102, 241, 0.12), transparent 60%);
+  --surface: #ffffff;
+  --card: #ffffff;
+  --card-soft: #f8f9fe;
+  --border: #e6e8f2;
+  --text: #101828;
+  --muted: #667085;
+  --primary: #4f46e5;
+  --primary-soft: #eef2ff;
+  --success: #059669;
+  --danger: #dc2626;
+  --warning: #d97706;
+}
+
+.dark {
+  --bg: #080b14;
+  --body-glow: radial-gradient(1200px 600px at 100% -10%, rgba(99, 102, 241, 0.18), transparent 60%);
+  --surface: #0f1422;
+  --card: #121828;
+  --card-soft: #0d1220;
+  --border: #232a3d;
+  --text: #f2f4f9;
+  --muted: #98a2b3;
+  --primary: #818cf8;
+  --primary-soft: #1e1b4b;
+  --success: #34d399;
+  --danger: #f87171;
+  --warning: #fbbf24;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image: var(--body-glow);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(99, 102, 241, 0.25);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border;
+    border-color: var(--border);
+    background-color: var(--card);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+
+  .card-soft {
+    @apply rounded-2xl border;
+    border-color: var(--border);
+    background-color: var(--card-soft);
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn text-white;
+    background: linear-gradient(135deg, #6366f1, #4f46e5);
+    box-shadow: 0 6px 18px -8px rgba(79, 70, 229, 0.8);
+  }
+  .dark .btn-primary {
+    background: linear-gradient(135deg, #818cf8, #6366f1);
+    color: #0b1020;
+  }
+
+  .btn-secondary {
+    @apply btn border;
+    border-color: var(--border);
+    background-color: var(--card);
+    color: var(--text);
+  }
+  .btn-secondary:hover {
+    background-color: var(--card-soft);
+  }
+
+  .btn-ghost {
+    @apply btn;
+    color: var(--muted);
+  }
+  .btn-ghost:hover {
+    background-color: var(--card-soft);
+    color: var(--text);
+  }
+
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-700;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-xl border transition;
+    border-color: var(--border);
+    color: var(--muted);
+    background-color: var(--card);
+  }
+  .icon-btn:hover {
+    color: var(--text);
+    background-color: var(--card-soft);
+  }
+
+  .input {
+    @apply w-full rounded-xl border px-3 py-2.5 text-sm outline-none transition;
+    border-color: var(--border);
+    background-color: var(--card);
+    color: var(--text);
+  }
+  .input::placeholder {
+    color: var(--muted);
+    opacity: 0.8;
+  }
+  .input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide;
+    color: var(--muted);
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold;
+    background-color: var(--card-soft);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+
+  .chip-primary {
+    background-color: var(--primary-soft);
+    color: var(--primary);
+    border-color: transparent;
+  }
+
+  .tab {
+    @apply whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition;
+    color: var(--muted);
+  }
+  .tab-active {
+    background-color: var(--card);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08);
+    border: 1px solid var(--border);
+  }
+
+  .section-title {
+    @apply text-base font-semibold tracking-tight;
+  }
+
+  .sheet {
+    @apply fixed inset-x-0 bottom-0 z-50 max-h-[92vh] overflow-y-auto rounded-t-3xl border p-5 animate-slide-up;
+    border-color: var(--border);
+    background-color: var(--surface);
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+
+  .modal-panel {
+    @apply w-full max-w-lg rounded-3xl border p-5 shadow-soft animate-slide-up sm:p-6;
+    border-color: var(--border);
+    background-color: var(--surface);
+  }
+
+  .list-row {
+    @apply flex items-center gap-3 rounded-2xl border p-3.5 transition;
+    border-color: var(--border);
+    background-color: var(--card);
+  }
+
+  .list-row:hover {
+    background-color: var(--card-soft);
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded-xl;
+    background: linear-gradient(90deg, var(--card-soft), var(--border), var(--card-soft));
+    background-size: 200% 100%;
+  }
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.prose-life h1,
+.prose-life h2,
+.prose-life h3 {
+  font-weight: 700;
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+}
+.prose-life p {
+  margin: 0.5rem 0;
+  line-height: 1.65;
+}
+.prose-life ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  margin: 0.5rem 0;
+}
+.prose-life ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  margin: 0.5rem 0;
+}
+.prose-life code {
+  background: var(--card-soft);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.35rem;
+  font-size: 0.85em;
+}
+.prose-life pre {
+  background: var(--card-soft);
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  overflow-x: auto;
+}
+.prose-life a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.prose-life blockquote {
+  border-left: 3px solid var(--primary);
+  padding-left: 0.75rem;
+  color: var(--muted);
+  margin: 0.75rem 0;
+}

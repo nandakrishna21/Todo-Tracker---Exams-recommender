@@ -1,0 +1,141 @@
+# LifeOS — API Reference
+
+Base URL: `http://127.0.0.1:8010/api`
+
+Interactive docs: `http://127.0.0.1:8010/docs` (Swagger UI) and `/redoc`.
+
+## Authentication
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/auth/register` | `{email, full_name, password, timezone?}` → sets auth + CSRF cookies |
+| POST | `/auth/login` | `{email, password}` → sets auth + CSRF cookies |
+| POST | `/auth/logout` | Clears cookies |
+| GET | `/auth/me` | Current user + preferences |
+| PATCH | `/auth/me` | Update `full_name` / `timezone` |
+| POST | `/auth/change-password` | `{current_password, new_password}` |
+
+**CSRF:** cookie-authenticated mutations must send `X-CSRF-Token` equal to the `lifeos_csrf` cookie. Login/register are exempt. Bearer auth (for scripts/tests) is exempt.
+
+All other endpoints require authentication. Ownership is enforced server-side; user ids are never accepted from the client body.
+
+## Dashboard
+
+| GET | `/dashboard` | Greeting, progress %, today's tasks/habits/study, upcoming exams/interviews, follow-ups, reminders, goals, routines, priorities |
+
+## Tasks
+
+| Method | Path |
+| --- | --- |
+| GET | `/tasks` (`view=today\|upcoming\|overdue\|completed\|all`, `search`, `category`, `priority`, `status`, `limit`, `offset`) |
+| POST | `/tasks` |
+| GET / PATCH / DELETE | `/tasks/{task_id}` |
+| POST | `/tasks/{task_id}/complete`, `/reopen`, `/postpone`, `/duplicate` |
+| POST | `/tasks/reorder` |
+| POST | `/tasks/bulk` |
+| GET | `/tasks/{task_id}/history` |
+| POST | `/tasks/{task_id}/subtasks` |
+| PATCH / DELETE | `/tasks/subtasks/{subtask_id}` |
+
+## Habits & routines
+
+| Method | Path |
+| --- | --- |
+| GET / POST | `/habits` |
+| PATCH / DELETE | `/habits/{habit_id}` |
+| POST | `/habits/{habit_id}/logs` |
+| GET / POST | `/routines` |
+| GET | `/routines/today` |
+| PATCH / DELETE | `/routines/{routine_id}` |
+| POST | `/routines/activities/{activity_id}/toggle` |
+
+## Calendar & reminders
+
+| Method | Path |
+| --- | --- |
+| GET | `/calendar?start=&end=` (unified agenda) |
+| GET / POST | `/calendar/events` |
+| PATCH / DELETE | `/calendar/events/{event_id}` |
+| GET / POST | `/calendar/reminders` |
+| PATCH / DELETE | `/calendar/reminders/{reminder_id}` |
+| GET | `/calendar/reminders/due` |
+| POST | `/calendar/reminders/{reminder_id}/done` |
+
+## Exams
+
+| Method | Path |
+| --- | --- |
+| GET / POST | `/exams` |
+| GET / PATCH / DELETE | `/exams/{exam_id}` |
+| POST | `/exams/{exam_id}/subjects` |
+| PATCH / DELETE | `/exams/subjects/{subject_id}` |
+| POST | `/exams/subjects/{subject_id}/topics` |
+| PATCH / DELETE | `/exams/topics/{topic_id}` |
+| GET / POST | `/exams/sessions` |
+| PATCH / DELETE | `/exams/sessions/{session_id}` |
+| GET / POST | `/exams/mocks` |
+| PATCH / DELETE | `/exams/mocks/{mock_id}` |
+| GET | `/exams/analytics` |
+
+## Career
+
+| Method | Path |
+| --- | --- |
+| GET / POST | `/career/jobs` |
+| GET / PATCH / DELETE | `/career/jobs/{job_id}` |
+| GET | `/career/summary` |
+| GET / POST | `/career/interviews` |
+| PATCH / DELETE | `/career/interviews/{interview_id}` |
+| POST | `/career/interviews/{interview_id}/notes` |
+
+## Goals
+
+| Method | Path |
+| --- | --- |
+| GET / POST | `/goals` |
+| GET / PATCH / DELETE | `/goals/{goal_id}` |
+| POST | `/goals/{goal_id}/milestones` |
+| PATCH / DELETE | `/goals/milestones/{milestone_id}` |
+| POST | `/goals/milestones/{milestone_id}/toggle` |
+
+## Notes & journal
+
+| Method | Path |
+| --- | --- |
+| GET / POST | `/notes` (`search`, `category`, `pinned`) |
+| GET / PATCH / DELETE | `/notes/{note_id}` |
+| POST | `/notes/{note_id}/pin` |
+| GET / PUT | `/notes/journal` |
+| GET | `/notes/journal/history` |
+
+## Analytics
+
+| GET | `/analytics?range=7\|30\|90` | Task completion series, study hours, subject performance, habit consistency, application activity, task distribution |
+
+## AI
+
+| Method | Path |
+| --- | --- |
+| GET | `/ai/status` |
+| GET | `/ai/conversations` |
+| GET / DELETE | `/ai/conversations/{conversation_id}` |
+| POST | `/ai/chat` |
+| GET | `/ai/actions?status=proposed\|confirmed\|rejected` |
+| POST | `/ai/actions/{action_id}/confirm` |
+| POST | `/ai/actions/{action_id}/reject` |
+| POST | `/ai/briefing` |
+| POST | `/ai/weekly-review` |
+
+AI mutations are persisted as `proposed` actions and only applied on `/confirm`.
+
+## Settings
+
+| Method | Path |
+| --- | --- |
+| GET / PATCH | `/settings/preferences` |
+| GET | `/settings/export` |
+| DELETE | `/settings/account` |
+
+## Errors
+
+`{ "detail": "message" }` with standard status codes: `400` validation, `401` unauthenticated, `403` CSRF/forbidden, `404` not found, `409` conflict, `422` schema validation.

@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from ..constants import (
+    INTERVIEW_RESULTS,
+    INTERVIEW_ROUNDS,
+    INTERVIEW_STATUSES,
+    JOB_STATUSES,
+    check_choice,
+)
+from ..database import get_db
+from ..deps import get_current_user, owned_or_404, user_today
+from ..models import Interview, InterviewNote, JobApplication, Task, User
+from ..schemas import InterviewCreate, InterviewNoteIn, InterviewUpdate, JobCreate, JobUpdate
+from ..serializers import interview_dict, job_dict
+
+router = APIRouter(prefix="/career", tags=["career"])
+
+ACTIVE_STATUSES = [
+    "Interested",
+    "Saved",
+    "Preparing Application",
+    "Applied",
+    "Assessment",
+    "Interview Scheduled",
+    "Interviewing",
+]
+APPLIED_STATUSES = [
+    "Applied",
+    "Assessment",
+    "Interview Scheduled",
+    "Interviewing",
+    "Offer Received",
+    "Rejected",
+]
+
+
+def _jobs(db: Session, user: User):
+    return (
+        db.query(JobApplication)
+        .filter(JobApplication.user_id == user.id)
+        .order_by(JobApplication.updated_at.desc())
+        .all()
+    )
+
+
+@router.get("/jobs")
+def list_jobs(
+    status: str = "",
+    search: str = "",
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(JobApplication).filter(JobApplication.user_id == user.id)
+    if status:
+        query = query.filter(JobApplication.status == status)
+    if search:
+        needle = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                JobApplication.company.ilike(needle),
+                JobApplication.job_title.ilike(needle),
+                JobApplication.notes.ilike(needle),
+            )
+        )
+    rows = query.order_by(JobApplication.updated_at.desc()).limit(500).all()
+    return {"items": [job_dict(j) for j in rows]}
+
+
+@router.post("/jobs", status_code=201)
+def create_job(
+    data: JobCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_choice(data.status, JOB_STATUSES, "status")
+    job = JobApplication(user_id=user.id, **data.model_dump())
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job_dict(job)
+
+
+@router.get("/summary")
+def career_summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    today = user_today(user)
+    jobs = _jobs(db, user)
+    month_start = today.replace(day=1)
+    interviews = (
+        db.query(Interview)
+        .filter(Interview.user_id == user.id)
+        .order_by(Interview.interview_date.asc(), Interview.interview_time.asc())
+        .all()
+    )
+    upcoming = [
+        i for i in interviews if i.interview_date >= today and i.status == "scheduled"
+    ]
+    pending_followups = [
+        j
+        for j in jobs
+        if j.follow_up_date
+        and j.follow_up_date <= today + timedelta(days=7)
+        and j.status not in ("Offer Received", "Rejected", "Withdrawn")
+    ]
+    status_counts: dict[str, int] = {}
+    monthly: dict[str, int] = {}
+    for job in jobs:
+        status_counts[job.status] = status_counts.get(job.status, 0) + 1
+        if job.application_date:
+            key = job.application_date.strftime("%Y-%m")
+            monthly[key] = monthly.get(key, 0) + 1
+        else:
+            key = job.created_at.strftime("%Y-%m") if job.created_at else ""
+            if key:
+                monthly[key] = monthly.get(key, 0) + 1
+    offers = status_counts.get("Offer Received", 0)
+    applied_count = sum(v for k, v in status_counts.items() if k in APPLIED_STATUSES)
+    months = []
+    cursor = month_start
+    for _ in range(6):
+        key = cursor.strftime("%Y-%m")
+        months.append({"month": key, "count": monthly.get(key, 0)})
+        first = cursor.replace(day=1)
+        cursor = (first - timedelta(days=1)).replace(day=1)
+    months.reverse()
+
+    return {
+        "total": len(jobs),
+        "this_month": sum(1 for j in jobs if j.application_date and j.application_date >= month_start),
+        "active": sum(1 for j in jobs if j.status in ACTIVE_STATUSES),
+        "upcoming_interviews": len(upcoming),
+        "pending_followups": len(pending_followups),
+        "offers": offers,
+        "rejections": status_counts.get("Rejected", 0),
+        "conversion_rate": round(offers / applied_count * 100, 1) if applied_count else 0,
+        "status_counts": [{"status": k, "count": v} for k, v in sorted(status_counts.items())],
+        "monthly_applications": months,
+        "interview_count": len(interviews),
+        "next_interview": interview_dict(upcoming[0]) if upcoming else None,
+    }
+
+
+@router.get("/jobs/{job_id}")
+def get_job(
+    job_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = owned_or_404(db, JobApplication, job_id, user, "Job application")
+    return job_dict(job)
+
+
+@router.patch("/jobs/{job_id}")
+def update_job(
+    job_id: int,
+    data: JobUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = owned_or_404(db, JobApplication, job_id, user, "Job application")
+    changes = data.model_dump(exclude_unset=True)
+    if "status" in changes and changes["status"]:
+        check_choice(changes["status"], JOB_STATUSES, "status")
+    for field, value in changes.items():
+        setattr(job, field, value)
+    db.commit()
+    db.refresh(job)
+    return job_dict(job)
+
+
+@router.delete("/jobs/{job_id}")
+def delete_job(
+    job_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    job = owned_or_404(db, JobApplication, job_id, user, "Job application")
+    db.delete(job)
+    db.commit()
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------- interviews
+@router.get("/interviews")
+def list_interviews(
+    upcoming: bool = False,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    today = user_today(user)
+    query = db.query(Interview).filter(Interview.user_id == user.id)
+    if upcoming:
+        query = query.filter(Interview.interview_date >= today, Interview.status == "scheduled")
+    rows = query.order_by(Interview.interview_date.asc(), Interview.interview_time.asc()).all()
+    task_rows = (
+        db.query(Task)
+        .filter(Task.user_id == user.id, Task.interview_id.isnot(None))
+        .all()
+    )
+    prep: dict[int, list] = {}
+    for task in task_rows:
+        prep.setdefault(task.interview_id, []).append(
+            {"id": task.id, "title": task.title, "status": task.status}
+        )
+    items = []
+    for row in rows:
+        item = interview_dict(row)
+        item["prep_tasks"] = prep.get(row.id, [])
+        items.append(item)
+    return {"items": items}
+
+
+@router.post("/interviews", status_code=201)
+def create_interview(
+    data: InterviewCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    check_choice(data.round, INTERVIEW_ROUNDS, "round")
+    check_choice(data.status, INTERVIEW_STATUSES, "status")
+    if data.result:
+        check_choice(data.result, INTERVIEW_RESULTS, "result")
+    if data.job_application_id:
+        owned_or_404(db, JobApplication, data.job_application_id, user, "Job application")
+    interview = Interview(user_id=user.id, **data.model_dump())
+    db.add(interview)
+    db.commit()
+    db.refresh(interview)
+    return interview_dict(interview)
+
+
+@router.patch("/interviews/{interview_id}")
+def update_interview(
+    interview_id: int,
+    data: InterviewUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    interview = owned_or_404(db, Interview, interview_id, user, "Interview")
+    changes = data.model_dump(exclude_unset=True)
+    if "round" in changes and changes["round"]:
+        check_choice(changes["round"], INTERVIEW_ROUNDS, "round")
+    if "status" in changes and changes["status"]:
+        check_choice(changes["status"], INTERVIEW_STATUSES, "status")
+    if "result" in changes and changes["result"]:
+        check_choice(changes["result"], INTERVIEW_RESULTS, "result")
+    for field, value in changes.items():
+        setattr(interview, field, value)
+    db.commit()
+    db.refresh(interview)
+    return interview_dict(interview)
+
+
+@router.delete("/interviews/{interview_id}")
+def delete_interview(
+    interview_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    interview = owned_or_404(db, Interview, interview_id, user, "Interview")
+    db.delete(interview)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/interviews/{interview_id}/notes", status_code=201)
+def add_interview_note(
+    interview_id: int,
+    data: InterviewNoteIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    interview = owned_or_404(db, Interview, interview_id, user, "Interview")
+    note = InterviewNote(user_id=user.id, interview_id=interview.id, content=data.content)
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return {"id": note.id, "content": note.content, "created_at": note.created_at}
