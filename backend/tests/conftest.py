@@ -11,6 +11,9 @@ from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-lifeos-tests-0123456789")
 os.environ.setdefault("DATABASE_URL", "sqlite:///./.lifeos_test_startup.db")
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["OPENROUTER_API_KEY"] = ""
+os.environ["OLLAMA_BASE_URL"] = ""
 
 from app.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402

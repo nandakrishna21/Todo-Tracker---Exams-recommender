@@ -447,6 +447,13 @@ export interface ChatResponse {
   reply: string;
   provider: string;
   actions: AIAction[];
+  suggestions?: string[];
+}
+
+export interface AICheckin {
+  message: string;
+  suggestions: string[];
+  provider: string;
 }
 
 export interface AIConversation {

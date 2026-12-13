@@ -156,6 +156,16 @@ OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.1
 ```
 
+### Meet Vani — your AI friend
+
+The AI page is a companion, not just a command box:
+
+- Talks like a supportive friend, uses your first name, and keeps replies short.
+- Gives a fresh **check-in** and 2–3 tappable **suggestions** every time you open it.
+- **Voice**: tap the mic to speak (Web Speech API), and toggle **Voice on** to hear replies read aloud. Works on HTTPS (GitHub Pages) in Chrome/Edge/Android; Safari supports speech output.
+- Still confirmation-gated: any action she proposes waits for your **Confirm**.
+- If the primary Gemini model is rate-limited or down, she automatically falls back to a fast lite model, then to the offline assistant.
+
 AI never mutates data directly: it creates a **proposed action**, which the user must confirm in **AI Coach → Pending actions**. Deletions always require explicit approval.
 
 ---

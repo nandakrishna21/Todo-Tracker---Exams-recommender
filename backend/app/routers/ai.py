@@ -137,7 +137,14 @@ def chat(
         "reply": reply,
         "provider": result.get("provider", "rules"),
         "actions": proposed,
+        "suggestions": result.get("suggestions", []),
     }
+
+
+@router.post("/checkin")
+def checkin(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    prefs = _prefs(db, user)
+    return ai_service.checkin(db, user, prefs)
 
 
 @router.get("/actions")

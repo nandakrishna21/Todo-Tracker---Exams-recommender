@@ -9,9 +9,18 @@ import {
   Spinner,
 } from "../components/ui";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
-import type { AIAction, AIConversation, AIConversationDetail, AIStatus } from "../lib/types";
+import type {
+  AIAction,
+  AICheckin,
+  AIConversation,
+  AIConversationDetail,
+  AIStatus,
+  ChatResponse,
+} from "../lib/types";
 import { useApi } from "../lib/useApi";
+import { useVoice } from "../lib/useVoice";
 import { cn, formatDateTime } from "../lib/utils";
 
 interface ChatMessage {
@@ -19,11 +28,11 @@ interface ChatMessage {
   content: string;
 }
 
-const suggestions = [
+const defaultSuggestions = [
   "Plan my day and tell me what to focus on",
   "What should I study today?",
-  "Add a task to revise algebra tomorrow",
-  "Review my week and suggest improvements",
+  "Help me clear my overdue tasks",
+  "Review my week and hype me up",
 ];
 
 function actionLabel(action: AIAction): string {
@@ -39,6 +48,8 @@ function actionLabel(action: AIAction): string {
 
 export function AIPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const voice = useVoice();
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -49,6 +60,9 @@ export function AIPage() {
   const [review, setReview] = useState("");
   const [insightBusy, setInsightBusy] = useState<"briefing" | "review" | null>(null);
   const [actionBusy, setActionBusy] = useState<number | null>(null);
+  const [checkin, setCheckin] = useState<AICheckin | null>(null);
+  const [checkinBusy, setCheckinBusy] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
 
   const statusState = useApi<AIStatus>("/ai/status");
@@ -58,6 +72,29 @@ export function AIPage() {
   const status = statusState.data;
   const actions = actionsState.data?.items ?? [];
   const conversations = conversationsState.data?.items ?? [];
+  const firstName = user?.full_name?.trim().split(/\s+/)[0] ?? "";
+
+  useEffect(() => {
+    let active = true;
+    setCheckinBusy(true);
+    api
+      .post<AICheckin>("/ai/checkin")
+      .then((data) => {
+        if (active) {
+          setCheckin(data);
+          setSuggestions(data.suggestions ?? []);
+        }
+      })
+      .catch(() => {
+        /* a check-in is optional; chat still works */
+      })
+      .finally(() => {
+        if (active) setCheckinBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -90,12 +127,14 @@ export function AIPage() {
     setMessages((current) => [...current, { role: "user", content: message }]);
     setSending(true);
     try {
-      const response = await api.post<{ conversation_id: number; reply: string }>("/ai/chat", {
+      const response = await api.post<ChatResponse>("/ai/chat", {
         message,
         conversation_id: conversationId,
       });
       setConversationId(response.conversation_id);
       setMessages((current) => [...current, { role: "assistant", content: response.reply }]);
+      setSuggestions(response.suggestions ?? []);
+      if (voice.autoSpeak) voice.speak(response.reply);
       conversationsState.reload();
       actionsState.reload();
       statusState.reload();
@@ -107,6 +146,37 @@ export function AIPage() {
       ]);
     } finally {
       setSending(false);
+    }
+  };
+
+  const startListening = () => {
+    if (voice.listening) {
+      voice.stopListening();
+      return;
+    }
+    const started = voice.listen(
+      (text) => {
+        setInput("");
+        void send(text);
+      },
+      (partial) => setInput(partial),
+    );
+    if (!started) {
+      toast.error("Voice input isn't available in this browser. Try Chrome on Android or desktop.");
+    }
+  };
+
+  const runCheckin = async () => {
+    setCheckinBusy(true);
+    try {
+      const data = await api.post<AICheckin>("/ai/checkin");
+      setCheckin(data);
+      setSuggestions(data.suggestions ?? []);
+      if (voice.autoSpeak) voice.speak(data.message);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not check in right now");
+    } finally {
+      setCheckinBusy(false);
     }
   };
 
@@ -199,8 +269,8 @@ export function AIPage() {
   return (
     <div>
       <PageHeader
-        title="AI Coach"
-        subtitle="Your private planning and review assistant"
+        title="Vani"
+        subtitle="Your AI friend — plans with you, listens and talks back"
         actions={
           <div className="flex items-center gap-1.5">
             <button type="button" className="icon-btn lg:hidden" onClick={() => setListOpen((value) => !value)} aria-label="Conversations">
@@ -225,7 +295,28 @@ export function AIPage() {
             <Icon name="alert" size={12} /> {status.pending_actions} action(s) awaiting approval
           </span>
         )}
-        <div className="ml-auto flex gap-1.5">
+        <div className="ml-auto flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            className={cn(
+              "btn-secondary px-2.5 py-1.5 text-xs",
+              voice.autoSpeak && "bg-[var(--primary-soft)] text-[var(--primary)]",
+            )}
+            onClick={voice.toggleAutoSpeak}
+            disabled={!voice.ttsSupported}
+            title="Read replies aloud"
+          >
+            <Icon name={voice.autoSpeak ? "speaker" : "speaker-off"} size={13} />
+            {voice.autoSpeak ? "Voice on" : "Voice off"}
+          </button>
+          {voice.speaking && (
+            <button type="button" className="btn-secondary px-2.5 py-1.5 text-xs" onClick={voice.stopSpeaking}>
+              <Icon name="stop" size={13} /> Stop
+            </button>
+          )}
+          <button type="button" className="btn-secondary px-2.5 py-1.5 text-xs" disabled={checkinBusy} onClick={() => void runCheckin()}>
+            {checkinBusy ? <Spinner size={13} /> : <Icon name="refresh" size={13} />} Check in
+          </button>
           <button type="button" className="btn-secondary px-2.5 py-1.5 text-xs" disabled={insightBusy !== null} onClick={() => void generate("briefing")}>
             {insightBusy === "briefing" ? <Spinner size={13} /> : <Icon name="sun" size={13} />} Brief me
           </button>
@@ -291,17 +382,27 @@ export function AIPage() {
             {loadingConversation ? (
               <LoadingList rows={4} />
             ) : messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center">
+              <div className="flex h-full flex-col items-center justify-center px-2 text-center">
                 <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-3xl bg-[var(--primary-soft)] text-[var(--primary)]">
                   <Icon name="ai" size={26} />
                 </span>
-                <p className="text-base font-bold">How can I help you today?</p>
-                <p className="muted mt-1 max-w-sm text-sm">
-                  I can plan your day, analyse study progress, draft an application plan or propose
-                  tasks — but I always ask before changing anything.
+                <p className="text-base font-bold">
+                  {firstName ? `Hey ${firstName}, I'm Vani` : "Hey, I'm Vani"}
                 </p>
+                <div className="muted mx-auto mt-1 max-w-md text-sm leading-relaxed">
+                  {checkinBusy ? (
+                    <Spinner size={16} className="mx-auto" />
+                  ) : (
+                    <Markdown
+                      content={
+                        checkin?.message ??
+                        "I'm your AI friend here. Ask me anything, let me plan your day, or just talk. Turn on Voice and I'll read my replies aloud."
+                      }
+                    />
+                  )}
+                </div>
                 <div className="mt-4 flex max-w-md flex-wrap justify-center gap-1.5">
-                  {suggestions.map((suggestion) => (
+                  {(suggestions.length ? suggestions : defaultSuggestions).map((suggestion) => (
                     <button key={suggestion} type="button" className="chip chip-primary px-3 py-1.5 text-left hover:opacity-80" onClick={() => void send(suggestion)}>
                       {suggestion}
                     </button>
@@ -330,6 +431,16 @@ export function AIPage() {
                       <Markdown content={message.content} />
                     )}
                   </div>
+                  {message.role !== "user" && voice.ttsSupported && (
+                    <button
+                      type="button"
+                      className="mt-1 self-start text-[var(--muted)] transition hover:text-[var(--primary)]"
+                      onClick={() => voice.speak(message.content)}
+                      aria-label="Read this reply aloud"
+                    >
+                      <Icon name="speaker" size={14} />
+                    </button>
+                  )}
                 </div>
               ))
             )}
@@ -348,6 +459,21 @@ export function AIPage() {
             <div ref={endRef} />
           </div>
 
+          {messages.length > 0 && suggestions.length > 0 && (
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-[var(--border)] px-3 py-2">
+              {suggestions.slice(0, 3).map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  className="chip chip-primary shrink-0 px-3 py-1 text-[11px] hover:opacity-80"
+                  onClick={() => void send(suggestion)}
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="border-t border-[var(--border)] p-3">
             <div className="flex items-end gap-2">
               <textarea
@@ -361,9 +487,22 @@ export function AIPage() {
                     void send(input);
                   }
                 }}
-                placeholder="Ask your coach anything..."
+                placeholder={voice.listening ? "Listening..." : "Ask Vani anything..."}
                 disabled={sending}
               />
+              <button
+                type="button"
+                className={cn(
+                  "icon-btn h-11 w-11 shrink-0",
+                  voice.listening && "bg-rose-500/10 text-rose-500",
+                )}
+                onClick={startListening}
+                disabled={!voice.sttSupported || sending}
+                aria-label={voice.listening ? "Stop listening" : "Speak to Vani"}
+                title={voice.sttSupported ? "Speak to Vani" : "Voice input not supported in this browser"}
+              >
+                <Icon name={voice.listening ? "mic-off" : "mic"} size={18} />
+              </button>
               <button type="button" className="btn-primary h-11 w-11 shrink-0 p-0" onClick={() => void send(input)} disabled={sending || !input.trim()} aria-label="Send message">
                 {sending ? <Spinner size={17} /> : <Icon name="arrow-right" size={18} />}
               </button>

@@ -85,3 +85,12 @@ def test_ai_revision_plan_proposal(client):
     client.post(f"/api/ai/actions/{chat['actions'][0]['id']}/confirm")
     notes = client.get("/api/notes").json()
     assert any("revision plan" in n["title"].lower() for n in notes["items"])
+def test_ai_checkin(client):
+    register_user(client)
+    response = client.post("/api/ai/checkin")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["message"]
+    assert data["provider"] in ("rules", "gemini", "openrouter", "ollama", "fallback")
+    assert isinstance(data["suggestions"], list)
+    assert data["suggestions"]

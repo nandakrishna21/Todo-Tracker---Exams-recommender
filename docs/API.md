@@ -120,6 +120,7 @@ All other endpoints require authentication. Ownership is enforced server-side; u
 | GET | `/ai/conversations` |
 | GET / DELETE | `/ai/conversations/{conversation_id}` |
 | POST | `/ai/chat` |
+| POST | `/ai/checkin` |
 | GET | `/ai/actions?status=proposed\|confirmed\|rejected` |
 | POST | `/ai/actions/{action_id}/confirm` |
 | POST | `/ai/actions/{action_id}/reject` |
@@ -127,6 +128,8 @@ All other endpoints require authentication. Ownership is enforced server-side; u
 | POST | `/ai/weekly-review` |
 
 AI mutations are persisted as `proposed` actions and only applied on `/confirm`.
+
+`/ai/chat` returns `{ conversation_id, reply, provider, actions, suggestions[] }`; `/ai/checkin` returns `{ message, suggestions[], provider }` without saving a conversation. Gemini requests retry once on 429/5xx and fall back to a lite model automatically.
 
 ## Settings
 

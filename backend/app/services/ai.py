@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
@@ -44,6 +45,8 @@ MUTATING_ACTIONS = {
 }
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+logger = logging.getLogger("lifeos.ai")
 
 
 def _tz(user: User) -> ZoneInfo:
@@ -103,7 +106,7 @@ def ai_context(db: Session, user: User) -> dict:
         db.query(Task)
         .filter(Task.user_id == user.id, Task.status.notin_(["Completed", "Cancelled"]))
         .order_by(Task.due_date.asc().nullslast())
-        .limit(25)
+        .limit(8)
         .all()
     )
     interviews = (
@@ -125,9 +128,44 @@ def ai_context(db: Session, user: User) -> dict:
         .all()
     )
     week_minutes = sum(s.duration_minutes for s in sessions)
+    today_minutes = sum(
+        s.duration_minutes
+        for s in sessions
+        if s.started_at.date() == today
+    )
+    habit_logs_today = (
+        db.query(HabitLog)
+        .filter(
+            HabitLog.user_id == user.id,
+            HabitLog.date == today,
+            HabitLog.status == "completed",
+        )
+        .count()
+    )
+    due_today = [t for t in tasks if t.due_date == today]
+    overdue = [t for t in tasks if t.due_date and t.due_date < today]
+    next_exam = next(
+        (e for e in sorted(exams, key=lambda x: x.exam_date or date.max) if e.exam_date and e.exam_date >= today),
+        None,
+    )
     return {
         "today": today.isoformat(),
         "timezone": user.timezone,
+        "user_name": (user.full_name or "").split(" ")[0],
+        "overdue_count": len(overdue),
+        "tasks_due_today": [t.title for t in due_today],
+        "habits_completed_today": habit_logs_today,
+        "habit_count": len(habits),
+        "study_minutes_today": today_minutes,
+        "next_exam": (
+            {
+                "name": next_exam.name,
+                "exam_date": next_exam.exam_date.isoformat(),
+                "days_left": (next_exam.exam_date - today).days,
+            }
+            if next_exam
+            else None
+        ),
         "pending_tasks": [
             {
                 "id": t.id,
@@ -474,7 +512,34 @@ def _parse_json(raw: str) -> dict:
     return json.loads(raw)
 
 
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
+
+
 def call_llm(messages: list[dict], provider: str, model: str) -> str:
+    candidates = [model]
+    if provider == "gemini":
+        candidates += [m for m in GEMINI_FALLBACK_MODELS if m not in candidates]
+    last_error: Exception | None = None
+    for candidate in candidates:
+        try:
+            return _call_llm_once(messages, provider, candidate)
+        except httpx.HTTPStatusError as exc:
+            last_error = exc
+            if exc.response.status_code not in RETRYABLE_STATUS:
+                raise
+            logger.warning(
+                "AI model %s returned %s, trying a fallback",
+                candidate,
+                exc.response.status_code,
+            )
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last_error = exc
+            logger.warning("AI model %s failed: %s", candidate, exc)
+    raise last_error or RuntimeError("AI provider failed")
+
+
+def _call_llm_once(messages: list[dict], provider: str, model: str) -> str:
     timeout = settings.ai_request_timeout
     with httpx.Client(timeout=timeout) as client:
         if provider == "gemini":
@@ -484,7 +549,7 @@ def call_llm(messages: list[dict], provider: str, model: str) -> str:
                     {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
                     for m in messages
                 ],
-                "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
+                "generationConfig": {"temperature": 0.6, "maxOutputTokens": 512, "responseMimeType": "application/json"},
             }
             response = client.post(url, params={"key": settings.gemini_api_key}, json=body)
             response.raise_for_status()
@@ -514,15 +579,22 @@ def call_llm(messages: list[dict], provider: str, model: str) -> str:
 
 
 def system_prompt(context: dict) -> str:
+    name = context.get("user_name") or "my friend"
     return (
-        "You are LifeOS, a supportive personal productivity assistant. "
-        "Answer using ONLY the provided user context; do not invent exam dates, results, or statistics. "
-        "Return strict JSON of the form {\"reply\": string, \"actions\": [{\"type\": string, \"payload\": object}]}. "
+        "You are Vani, the user's warm, upbeat personal assistant and close friend inside LifeOS. "
+        "Talk like a real friend: natural, caring, a little playful, and genuinely helpful. "
+        f"The user's name is {name}; use it now and then, not in every sentence. "
+        "Keep replies short and voice-friendly (2-4 sentences) unless the user asks for detail. "
+        "Avoid markdown headings, tables and long bullet lists. Ask at most one friendly follow-up question. "
+        "Answer using ONLY the provided user context; never invent exam dates, results, scores or statistics. "
+        "When the user explicitly asks to add, create, schedule or remind something, include an action. "
+        "Otherwise just chat, encourage, and suggest next steps — do not create actions unprompted. "
+        "Return strict JSON of the form {\"reply\": string, \"actions\": [{\"type\": string, \"payload\": object}], "
+        "\"suggestions\": [2-3 short follow-up prompts the user could tap]}. "
         "Allowed action types: create_task, create_note, create_reminder, create_calendar_event, create_habit, "
         "create_goal, create_job_application, create_interview. Mutating actions are shown to the user for confirmation; "
         "never claim they are already done. Use ISO dates (YYYY-MM-DD) and datetimes (YYYY-MM-DDTHH:MM:SS). "
-        "Keep replies concise, practical and encouraging. Context: "
-        + json.dumps(context)
+        "Context: " + json.dumps(context)
     )
 
 
@@ -737,6 +809,75 @@ def fallback_reply(message: str) -> str:
     )
 
 
+def _clean_suggestions(raw: Any, fallback: list[str]) -> list[str]:
+    if not isinstance(raw, list):
+        return fallback
+    cleaned = [str(item).strip() for item in raw if str(item).strip()]
+    return cleaned[:3] or fallback
+
+
+def checkin(db: Session, user: User, prefs: Optional[UserPreference]) -> dict:
+    context = ai_context(db, user)
+    hour = datetime.now(_tz(user)).hour
+    greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
+    first = context.get("user_name") or "there"
+    lines = [f"{greeting}, {first}!"]
+    if context["overdue_count"]:
+        lines.append(f"You have {context['overdue_count']} overdue task(s). Let's knock out the smallest one first?")
+    if context["tasks_due_today"]:
+        lines.append(f"Today's list: {', '.join(context['tasks_due_today'][:3])}.")
+    if context["next_exam"]:
+        exam = context["next_exam"]
+        lines.append(f"{exam['name']} is {exam['days_left']} day(s) away.")
+    if context["habit_count"]:
+        lines.append(
+            f"Habits: {context['habits_completed_today']}/{context['habit_count']} done today."
+        )
+    if context["study_minutes_today"]:
+        lines.append(f"You've studied {context['study_minutes_today']} minutes today — nice.")
+    if len(lines) == 1:
+        lines.append("Your board is clear. Want to get ahead on something, or just chat?")
+
+    defaults = ["Plan my day", "What should I study today?", "Motivate me", "Review my week"]
+    suggestions = defaults
+    if context["overdue_count"]:
+        suggestions = ["Help me clear overdue tasks", "Plan my day"] + defaults[1:2]
+    elif context["next_exam"]:
+        suggestions = ["What should I study today?", "Quiz me on my weakest topic", "Plan my week"]
+
+    state = provider_state(user, prefs)
+    if state["provider"] in ("gemini", "openrouter", "ollama"):
+        try:
+            raw = call_llm(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are Vani, a warm, upbeat personal assistant and friend inside LifeOS. "
+                            "Write a short (2-3 sentence) natural check-in using only the given data, "
+                            "then one friendly question. No markdown. "
+                            "Return strict JSON {\"reply\": string, \"suggestions\": [3 short things to tap]}. "
+                            "Context: " + json.dumps(context)
+                        ),
+                    },
+                    {"role": "user", "content": "Give me my check-in for right now."},
+                ],
+                state["provider"],
+                state["model"],
+            )
+            parsed = _parse_json(raw)
+            message = str(parsed.get("reply") or "").strip()
+            if message:
+                return {
+                    "message": message,
+                    "suggestions": _clean_suggestions(parsed.get("suggestions"), suggestions),
+                    "provider": state["provider"],
+                }
+        except Exception:
+            logger.exception("AI check-in call failed")
+    return {"message": "\n".join(lines), "suggestions": suggestions, "provider": "rules"}
+
+
 def chat(db: Session, user: User, prefs: Optional[UserPreference], message: str) -> dict:
     state = provider_state(user, prefs)
     deterministic = deterministic_reply(db, user, message)
@@ -744,6 +885,7 @@ def chat(db: Session, user: User, prefs: Optional[UserPreference], message: str)
         return {
             "reply": deterministic["reply"],
             "actions": deterministic.get("proposed", []),
+            "suggestions": [],
             "provider": "rules",
         }
 
@@ -758,15 +900,23 @@ def chat(db: Session, user: User, prefs: Optional[UserPreference], message: str)
             parsed = _parse_json(raw)
             actions = parsed.get("actions") or []
             reply = str(parsed.get("reply") or "I processed your request.")
-            return {"reply": reply, "actions": actions, "provider": state["provider"]}
+            suggestions = _clean_suggestions(parsed.get("suggestions"), [])
+            return {
+                "reply": reply,
+                "actions": actions,
+                "suggestions": suggestions,
+                "provider": state["provider"],
+            }
         except Exception:
+            logger.exception("AI chat provider call failed")
             return {
                 "reply": "The AI provider is unreachable right now. " + fallback_reply(message),
                 "actions": [],
+                "suggestions": [],
                 "provider": "fallback",
             }
 
-    return {"reply": fallback_reply(message), "actions": [], "provider": "fallback"}
+    return {"reply": fallback_reply(message), "actions": [], "suggestions": [], "provider": "fallback"}
 
 
 def briefing_text(db: Session, user: User) -> str:

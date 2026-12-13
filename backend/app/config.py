@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     openrouter_model: str = "openai/gpt-4o-mini"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
-    ai_request_timeout: int = 45
+    ai_request_timeout: int = 20
 
     @property
     def origins(self) -> List[str]:
