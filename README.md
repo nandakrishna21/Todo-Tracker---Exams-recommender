@@ -135,7 +135,7 @@ LifeOS works fully without any AI key (deterministic assistant). To enable a pro
 ```env
 # Google Gemini
 GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-2.0-flash
+GEMINI_MODEL=gemini-3.8-flash
 
 # OpenRouter
 OPENROUTER_API_KEY=...

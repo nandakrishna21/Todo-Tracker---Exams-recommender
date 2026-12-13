@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:5180,http://127.0.0.1:5180,http://localhost:5173,http://127.0.0.1:5173"
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-3.8-flash"
     openrouter_api_key: str = ""
     openrouter_model: str = "openai/gpt-4o-mini"
     ollama_base_url: str = "http://localhost:11434"

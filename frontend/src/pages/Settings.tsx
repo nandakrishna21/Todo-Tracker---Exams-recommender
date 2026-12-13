@@ -338,7 +338,7 @@ export function SettingsPage() {
               </select>
             </Field>
             <Field label="Model override" hint="Leave blank to use the server default for the provider.">
-              <input className="input" value={aiModel} onChange={(event) => setAiModel(event.target.value)} placeholder="e.g. gemini-2.0-flash" />
+              <input className="input" value={aiModel} onChange={(event) => setAiModel(event.target.value)} placeholder="e.g. gemini-3.8-flash" />
             </Field>
             <button type="button" className="btn-secondary w-full" onClick={() => void saveAI()} disabled={aiBusy}>
               {aiBusy && <Spinner size={15} />} Save AI preferences
