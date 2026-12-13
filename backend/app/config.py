@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     cookie_name: str = "lifeos_token"
     csrf_cookie_name: str = "lifeos_csrf"
     database_url: str = "sqlite:///./lifeos.db"
-    allowed_origins: str = "http://localhost:5180,http://127.0.0.1:5180,http://localhost:5173,http://127.0.0.1:5173"
+    allowed_origins: str = "http://localhost:5180,http://127.0.0.1:5180,http://localhost:5173,http://127.0.0.1:5173,https://nandakrishna21.github.io"
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"

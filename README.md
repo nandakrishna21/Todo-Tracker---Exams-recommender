@@ -126,6 +126,16 @@ cd "F:\To Do Tracker\backend"; .venv\Scripts\python.exe -m uvicorn app.main:app 
 - iOS Safari: **Share → Add to Home Screen**.
 - Service worker and offline shell caching are enabled in production builds (registered only when `PROD`).
 
+### 5. Deploy
+
+Need the app on your phone away from your PC? GitHub Pages can host the frontend, but the FastAPI backend must run somewhere else — Pages cannot execute Python.
+
+1. Host the backend (Render/Railway/Fly/VPS) with `ALLOWED_ORIGINS` including `https://nandakrishna21.github.io`.
+2. Set the repo variable `VITE_API_URL` to the backend origin; the included workflow publishes `frontend` to Pages.
+3. Open `https://nandakrishna21.github.io/Todo-Tracker---Exams-recommender/` and use *Add to Home screen*.
+
+Full steps: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#5-frontend-only-host-github-pages--remote-api).
+
 ---
 
 ## AI configuration (optional)

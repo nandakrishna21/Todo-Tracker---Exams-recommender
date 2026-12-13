@@ -68,7 +68,32 @@ Notes:
 - Set `ALLOWED_ORIGINS` to the public origin.
 - Long AI requests may need proxy read timeouts ≥ 60s.
 
-## 5. Service management (Windows)
+## 5. Frontend-only host (GitHub Pages) + remote API
+
+GitHub Pages serves static files only — it cannot run FastAPI or SQLite. You host the frontend on Pages and the API somewhere else (Render, Railway, Fly.io, a VPS, etc.).
+
+1. Deploy the backend as above with HTTPS. Note its origin, e.g. `https://lifeos-api.onrender.com`, and add `https://nandakrishna21.github.io` to `ALLOWED_ORIGINS`.
+2. In the GitHub repo, add a repository variable **Settings → Secrets and variables → Actions → Variables** named `VITE_API_URL` set to that API origin (no trailing slash).
+3. The workflow `.github/workflows/deploy-pages.yml` builds `frontend` and publishes it. Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+4. Visit `https://nandakrishna21.github.io/Todo-Tracker---Exams-recommender/`.
+
+How it works when `VITE_API_URL` is set:
+- Requests go to `{VITE_API_URL}/api/...` with an `Authorization: Bearer` token (stored in `localStorage`) instead of cross-site cookies.
+- `login`/`register` return `access_token` alongside the user payload.
+- Routing uses the hash router (`/#/tasks`), so deep links work on static hosting, and assets use relative paths (`base: "./"`).
+
+## 6. Install on mobile (PWA)
+
+After the site loads over HTTPS:
+
+- **Android (Chrome/Edge):** menu ⋮ → *Install app* / *Add to Home screen*.
+- **iPhone/iPad (Safari):** Share → *Add to Home Screen*.
+- **Desktop (Chrome/Edge):** install icon in the address bar.
+
+The service worker caches the app shell for offline use; data actions require the API to be reachable.
+
+
+## 7. Service management (Windows)
 
 Use NSSM or Task Scheduler to run uvicorn as a service:
 
@@ -78,7 +103,7 @@ Args:    -m uvicorn app.main:app --host 127.0.0.1 --port 8010
 Dir:     F:\To Do Tracker\backend
 ```
 
-## 6. Post-deploy checklist
+## 8. Post-deploy checklist
 
 - [ ] `GET /api/health` returns `{"status":"ok"}`.
 - [ ] Register a user, create a task, complete it, confirm dashboard updates.
@@ -88,13 +113,13 @@ Dir:     F:\To Do Tracker\backend
 - [ ] Data export and account deletion behave as expected.
 - [ ] Backups: snapshot the database (`pg_dump` or copy `lifeos.db`).
 
-## 7. Backups & upgrades
+## 9. Backups & upgrades
 
 - SQLite: copy `backend/lifeos.db` while the app is stopped (WAL files included).
 - PostgreSQL: scheduled `pg_dump`.
 - Upgrade: pull code → `pip install -r requirements.txt` → `npm ci && npm run build` in `frontend` → restart backend. Migrations: `alembic upgrade head`.
 
-## 8. Security hardening
+## 10. Security hardening
 
 - HTTPS only; `COOKIE_SECURE=true`.
 - Strong, unique `SECRET_KEY`.

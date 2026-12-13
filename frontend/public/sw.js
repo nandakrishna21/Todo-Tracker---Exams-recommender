@@ -1,5 +1,7 @@
-const CACHE = "lifeos-shell-v1";
-const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
+const CACHE = "lifeos-shell-v2";
+const ROOT = new URL("./", self.registration.scope).href;
+const asset = (path) => new URL(path, ROOT).href;
+const SHELL = [ROOT, asset("manifest.webmanifest"), asset("icons/icon-192.png"), asset("icons/icon-512.png"), asset("icons/apple-touch-icon.png")];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -20,17 +22,17 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.includes("/api/")) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((resp) => {
           const copy = resp.clone();
-          caches.open(CACHE).then((cache) => cache.put("/", copy));
+          caches.open(CACHE).then((cache) => cache.put(ROOT, copy));
           return resp;
         })
-        .catch(() => caches.match("/"))
+        .catch(() => caches.match(ROOT))
     );
     return;
   }

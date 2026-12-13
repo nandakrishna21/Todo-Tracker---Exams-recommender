@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "../lib/api";
+import { api, setToken } from "../lib/api";
 import type { AuthPayload, Preferences, User } from "../lib/types";
 import { useTheme } from "./ThemeContext";
 
@@ -48,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const apply = useCallback(
     (payload: AuthPayload) => {
+      if (payload.access_token) setToken(payload.access_token);
       setUser(payload.user);
       setPreferences(payload.preferences);
       if (payload.preferences?.theme) setTheme(payload.preferences.theme);
@@ -88,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handler = () => {
+      setToken(null);
       setUser(null);
       setPreferences(null);
     };
@@ -120,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       /* still clear local state */
     }
+    setToken(null);
     setUser(null);
     setPreferences(null);
   }, []);

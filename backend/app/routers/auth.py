@@ -41,12 +41,15 @@ def _rate_limit(key: str, limit: int = 10, window: int = 300) -> None:
     bucket.append(now)
 
 
-def _auth_payload(user: User) -> dict:
+def _auth_payload(user: User, token: str | None = None) -> dict:
     prefs = user.preferences or UserPreference(user_id=user.id)
-    return {
+    payload = {
         "user": UserOut.model_validate(user).model_dump(),
         "preferences": PreferencesOut.model_validate(prefs).model_dump(),
     }
+    if token:
+        payload["access_token"] = token
+    return payload
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
@@ -73,7 +76,7 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
     db.refresh(user)
     token = create_access_token(user.id)
     set_auth_cookies(response, token, new_csrf_token())
-    return _auth_payload(user)
+    return _auth_payload(user, token)
 
 
 @router.post("/login")
@@ -87,7 +90,7 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
         raise HTTPException(status_code=403, detail="Account is disabled")
     token = create_access_token(user.id)
     set_auth_cookies(response, token, new_csrf_token())
-    return _auth_payload(user)
+    return _auth_payload(user, token)
 
 
 @router.post("/logout")

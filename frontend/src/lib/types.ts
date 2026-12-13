@@ -20,6 +20,7 @@ export interface Preferences {
 export interface AuthPayload {
   user: User;
   preferences: Preferences;
+  access_token?: string;
 }
 
 export interface Subtask {

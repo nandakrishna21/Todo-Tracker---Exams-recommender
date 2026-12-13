@@ -1,5 +1,26 @@
 const CSRF_COOKIE = "lifeos_csrf";
 const CACHE_PREFIX = "lifeos:cache:";
+const TOKEN_KEY = "lifeos:token";
+
+export const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+export const REMOTE_API = API_BASE.length > 0;
+
+export function getToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -56,16 +77,18 @@ export async function rawRequest(path: string, options: RequestOptions = {}): Pr
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (method !== "GET" && method !== "HEAD") {
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!REMOTE_API && method !== "GET" && method !== "HEAD") {
     const csrf = readCookie(CSRF_COOKIE);
     if (csrf) headers["X-CSRF-Token"] = csrf;
   }
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(`${API_BASE}/api${path}`, {
       method,
       headers,
-      credentials: "include",
+      credentials: REMOTE_API ? "omit" : "include",
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
     });
@@ -110,6 +133,7 @@ async function request<T>(path: string, options: RequestOptions = {}, useCache =
   }
 
   if (response.status === 401) {
+    setToken(null);
     window.dispatchEvent(new Event("lifeos:unauthorized"));
     throw new ApiError(401, "Session expired. Please sign in again.");
   }
