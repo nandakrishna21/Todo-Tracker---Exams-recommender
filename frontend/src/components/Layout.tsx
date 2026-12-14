@@ -43,6 +43,7 @@ const titles: Record<string, string> = {
   "/": "Home",
   "/tasks": "Tasks",
   "/exams": "Exams",
+  "/flashcards": "Flashcards",
   "/career": "Career",
   "/habits": "Habits",
   "/calendar": "Calendar",
@@ -103,7 +104,7 @@ function ReminderWatcher() {
                 if (item.source === "task") navigate("/tasks");
                 else if (item.source === "habit") navigate("/habits");
                 else if (item.source === "exam" && item.related_id) navigate(`/exams/${item.related_id}`);
-                else if (item.source === "interview") navigate("/career");
+                else if (item.source === "interview" || item.source === "job") navigate("/career");
                 else navigate("/calendar");
                 notification.close();
               };

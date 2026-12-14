@@ -72,6 +72,8 @@ export function SettingsPage() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [feedUrl, setFeedUrl] = useState("");
+  const [devices, setDevices] = useState<{ id: number; host: string; user_agent: string }[]>([]);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     const onQueue = () => setQueued(queueLength());
@@ -91,6 +93,15 @@ export function SettingsPage() {
       setFeedUrl(feed.url);
     } catch {
       /* feed unavailable */
+    }
+    try {
+      const list = await api.get<{ items: { id: number; host: string; user_agent: string }[] }>(
+        "/push/devices",
+        false,
+      );
+      setDevices(list.items);
+    } catch {
+      setDevices([]);
     }
   };
 
@@ -137,6 +148,68 @@ export function SettingsPage() {
       toast.success("Calendar feed link copied");
     } catch {
       toast.error("Could not copy the feed link");
+    }
+  };
+
+  const deviceLabel = (ua: string) => {
+    if (/iPhone|iPad/i.test(ua)) return "iPhone / iPad";
+    if (/Android/i.test(ua)) return "Android";
+    if (/Windows/i.test(ua)) return "Windows";
+    if (/Macintosh/i.test(ua)) return "Mac";
+    if (/Linux/i.test(ua)) return "Linux";
+    return ua ? "This device" : "Unknown device";
+  };
+
+  const revokeDevice = async (id: number) => {
+    try {
+      await api.delete(`/push/devices/${id}`);
+      setDevices((current) => current.filter((device) => device.id !== id));
+      toast.success("Device disconnected from push");
+    } catch {
+      toast.error("Could not revoke device");
+    }
+  };
+
+  const importFile = async (file: File) => {
+    setImporting(true);
+    try {
+      const text = await file.text();
+      let tasks: Record<string, unknown>[] = [];
+      let habits: Record<string, unknown>[] = [];
+      if (file.name.toLowerCase().endsWith(".csv")) {
+        const lines = text.split(/\r?\n/).filter((line) => line.trim());
+        const [header, ...rows] = lines;
+        const columns = header.split(",").map((column) => column.trim().toLowerCase());
+        tasks = rows.map((line) => {
+          const values = line.split(",");
+          const row: Record<string, string> = {};
+          columns.forEach((column, index) => {
+            row[column] = (values[index] ?? "").trim();
+          });
+          return row;
+        });
+      } else {
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        const payload = (parsed.data as Record<string, unknown> | undefined) ?? parsed;
+        tasks = (payload.tasks as Record<string, unknown>[]) ?? [];
+        habits = (payload.habits as Record<string, unknown>[]) ?? [];
+      }
+      const result = await api.post<{
+        created_tasks: number;
+        created_habits: number;
+        skipped_tasks: number;
+        skipped_habits: number;
+      }>("/settings/import", { tasks, habits });
+      toast.success(
+        `Imported ${result.created_tasks} task(s) and ${result.created_habits} habit(s)` +
+          (result.skipped_tasks + result.skipped_habits
+            ? ` (${result.skipped_tasks + result.skipped_habits} skipped)`
+            : ""),
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not import that file");
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -390,6 +463,24 @@ export function SettingsPage() {
               {REMINDER_LEADS.map((lead) => <option key={lead} value={lead}>{lead === 0 ? "At the time" : `${lead} minutes before`}</option>)}
             </select>
           </Field>
+          {devices.length > 0 && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-xs font-semibold">Devices receiving push</p>
+              <ul className="space-y-1.5">
+                {devices.map((device) => (
+                  <li key={device.id} className="flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2 text-xs">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{deviceLabel(device.user_agent)}</span>
+                      <span className="muted block truncate">{device.host}</span>
+                    </span>
+                    <button type="button" className="btn-secondary shrink-0 px-2 py-1 text-[11px] text-rose-500" onClick={() => void revokeDevice(device.id)}>
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
         <section className="card p-4">
@@ -432,6 +523,22 @@ export function SettingsPage() {
           <button type="button" className="btn-secondary mt-2 w-full" onClick={() => void exportData()} disabled={exporting}>
             {exporting ? <Spinner size={15} /> : <Icon name="download" size={15} />} Export all data as JSON
           </button>
+          <label className="btn-secondary mt-2 flex w-full cursor-pointer items-center justify-center gap-2">
+            {importing ? <Spinner size={15} /> : <Icon name="plus" size={15} />}
+            {importing ? "Importing…" : "Import tasks & habits (JSON/CSV)"}
+            <input
+              type="file"
+              accept=".json,.csv,application/json,text/csv"
+              className="hidden"
+              disabled={importing}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void importFile(file);
+                event.target.value = "";
+              }}
+            />
+          </label>
+          <p className="muted mt-1 text-[11px]">CSV for tasks: header <span className="font-mono">title,priority,category,due_date</span>. JSON must follow the export format.</p>
           <div className="mt-3">
             <p className="mb-1.5 text-xs font-semibold">Calendar feed (ICS)</p>
             <div className="flex gap-2">

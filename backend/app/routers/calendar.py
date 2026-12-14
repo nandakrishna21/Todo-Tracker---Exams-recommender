@@ -20,6 +20,7 @@ from ..models import (
     Exam,
     Habit,
     Interview,
+    JobApplication,
     Reminder,
     StudySession,
     Task,
@@ -537,6 +538,35 @@ def due_reminders(user: User = Depends(get_current_user), db: Session = Depends(
                 source="exam",
                 related_type="exam",
                 related_id=exam.id,
+            )
+
+    jobs = (
+        db.query(JobApplication)
+        .filter(
+            JobApplication.user_id == user.id,
+            JobApplication.application_date.isnot(None),
+            JobApplication.status.in_(
+                ["Interested", "Applied", "Assessment", "Interview Scheduled", "Preparing Application"]
+            ),
+        )
+        .all()
+    )
+    for job in jobs:
+        delta = (today - job.application_date).days
+        if delta in (0, 3, 7, 14, 21, 30):
+            title = (
+                f"Apply today: {job.company} — {job.job_title}"
+                if delta == 0
+                else f"Follow up ({delta}d): {job.company} — {job.job_title}"
+            )
+            add(
+                key=f"job-followup-{job.id}-{delta}",
+                item_id=job.id,
+                title=title,
+                remind_at=now_wall,
+                source="job",
+                related_type="job",
+                related_id=job.id,
             )
 
     items.sort(key=lambda x: x["remind_at"])

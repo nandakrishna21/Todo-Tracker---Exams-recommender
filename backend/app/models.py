@@ -643,6 +643,7 @@ class PushSubscription(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     endpoint: Mapped[str] = mapped_column(String(600))
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
 
 
 class PushDelivery(Base, TimestampMixin):
@@ -680,3 +681,25 @@ class Offer(Base, TimestampMixin):
     offer_date: Mapped[Optional[date]] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(20), default="Pending")
     notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class Flashcard(Base, TimestampMixin):
+    __tablename__ = "flashcards"
+    __table_args__ = (
+        Index("ix_flashcards_user_due", "user_id", "due_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    topic_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("exam_topics.id", ondelete="SET NULL")
+    )
+    exam_id: Mapped[Optional[int]] = mapped_column(ForeignKey("exams.id", ondelete="SET NULL"))
+    front: Mapped[str] = mapped_column(String(600), nullable=False)
+    back: Mapped[str] = mapped_column(Text, default="")
+    ease: Mapped[float] = mapped_column(Float, default=2.5)
+    interval_days: Mapped[int] = mapped_column(Integer, default=0)
+    repetitions: Mapped[int] = mapped_column(Integer, default=0)
+    lapses: Mapped[int] = mapped_column(Integer, default=0)
+    due_date: Mapped[date] = mapped_column(Date, default=date.today)
+    tags: Mapped[list] = mapped_column(JSON, default=list)

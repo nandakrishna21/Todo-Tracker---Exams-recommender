@@ -9,6 +9,7 @@ import { AnalyticsPage } from "./pages/Analytics";
 import { CalendarPage } from "./pages/Calendar";
 import { CareerPage } from "./pages/Career";
 import { ExamDetailPage, ExamsPage } from "./pages/Exams";
+import { FlashcardsPage } from "./pages/Flashcards";
 import { GoalsPage } from "./pages/Goals";
 import { HabitsPage } from "./pages/Habits";
 import { HomePage } from "./pages/Home";
@@ -55,6 +56,7 @@ export function App() {
         <Route index element={<HomePage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="exams" element={<ExamsPage />} />
+        <Route path="flashcards" element={<FlashcardsPage />} />
         <Route path="exams/:examId" element={<ExamDetailPage />} />
         <Route path="career" element={<CareerPage />} />
         <Route path="habits" element={<HabitsPage />} />

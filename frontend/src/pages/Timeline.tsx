@@ -49,7 +49,20 @@ export function TimelinePage() {
   const [addOpen, setAddOpen] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
   const [deleting, setDeleting] = useState<TimelineEntry | null>(null);
+  const [pipelineEntry, setPipelineEntry] = useState<TimelineEntry | null>(null);
+  const [online, setOnline] = useState(() => navigator.onLine);
   const autoRefreshed = useRef(false);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   const channels = channelsState.data?.items ?? [];
 
@@ -167,6 +180,12 @@ export function TimelinePage() {
         }
       />
 
+      {!online && (
+        <div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-300/50 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+          <Icon name="alert" size={14} /> You are offline — showing your saved timeline. Changes will sync when you reconnect.
+        </div>
+      )}
+
       {channels.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="muted text-[11px] font-semibold uppercase">Following</span>
@@ -280,6 +299,9 @@ export function TimelinePage() {
                           <button type="button" className="chip" onClick={() => void saveJob(entry)}>
                             <Icon name="career" size={11} /> Save job
                           </button>
+                          <button type="button" className="chip text-[var(--primary)]" onClick={() => setPipelineEntry(entry)}>
+                            <Icon name="arrow-right" size={11} /> Pipeline
+                          </button>
                           <button type="button" className="chip text-rose-500" onClick={() => setDeleting(entry)}>
                             <Icon name="trash" size={11} /> Remove
                           </button>
@@ -313,6 +335,16 @@ export function TimelinePage() {
           }}
         />
       )}
+      {pipelineEntry && (
+        <PipelineModal
+          entry={pipelineEntry}
+          onClose={() => setPipelineEntry(null)}
+          onSaved={() => {
+            setPipelineEntry(null);
+            reload();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(deleting)}
         title="Remove update?"
@@ -321,6 +353,68 @@ export function TimelinePage() {
         onConfirm={() => void removeEntry()}
       />
     </div>
+  );
+}
+
+function PipelineModal({
+  entry,
+  onClose,
+  onSaved,
+}: {
+  entry: TimelineEntry;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [company, setCompany] = useState(entry.channel_name || "");
+  const [jobTitle, setJobTitle] = useState(entry.title);
+  const [applyBy, setApplyBy] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      await api.post(`/timeline/${entry.id}/pipeline`, {
+        company: company.trim(),
+        job_title: jobTitle.trim(),
+        apply_by: applyBy || null,
+      });
+      toast.success("Pipeline created — job, task and reminder added");
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create pipeline");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Start application pipeline"
+      subtitle="Creates a job in Career, an Apply task, and a reminder the day before the deadline."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-primary" disabled={saving} onClick={() => void submit()}>
+            {saving ? <Spinner size={14} /> : <Icon name="arrow-right" size={14} />} Create pipeline
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="Company / organisation">
+          <input className="input" value={company} onChange={(event) => setCompany(event.target.value)} placeholder="SSC, IBPS, Acme…" />
+        </Field>
+        <Field label="Role / post">
+          <input className="input" value={jobTitle} onChange={(event) => setJobTitle(event.target.value)} />
+        </Field>
+        <Field label="Apply by (optional)">
+          <input type="date" className="input" value={applyBy} onChange={(event) => setApplyBy(event.target.value)} />
+        </Field>
+      </div>
+    </Modal>
   );
 }
 

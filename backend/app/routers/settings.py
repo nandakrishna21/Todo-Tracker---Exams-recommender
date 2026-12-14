@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..constants import check_choice
@@ -139,6 +140,99 @@ def export_data(user: User = Depends(get_current_user), db: Session = Depends(ge
         "exported_at": datetime.now(timezone.utc),
         "user": {"email": user.email, "full_name": user.full_name, "timezone": user.timezone},
         "data": data,
+    }
+
+
+class ImportIn(BaseModel):
+    tasks: list[dict] = Field(default_factory=list)
+    habits: list[dict] = Field(default_factory=list)
+
+
+@router.post("/import")
+def import_data(
+    data: ImportIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    categories = {
+        "Personal", "Work", "Government Exams", "IT Career", "Learning",
+        "Health", "Fitness", "Finance", "Family", "Other",
+    }
+    priorities = {"Critical", "High", "Medium", "Low"}
+    statuses = {"Not Started", "In Progress", "Completed", "Cancelled", "Deferred"}
+    recurrences = {"none", "daily", "weekly", "monthly"}
+
+    def parse_date(value) -> date | None:
+        if not value:
+            return None
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except ValueError:
+            return None
+
+    created_tasks = 0
+    skipped_tasks = 0
+    for raw in data.tasks[:500]:
+        title = str(raw.get("title") or "").strip()
+        if not title:
+            skipped_tasks += 1
+            continue
+        category = str(raw.get("category") or "Personal")
+        priority = str(raw.get("priority") or "Medium")
+        status = str(raw.get("status") or "Not Started")
+        recurrence = str(raw.get("recurrence") or "none")
+        db.add(
+            Task(
+                user_id=user.id,
+                title=title[:300],
+                description=str(raw.get("description") or ""),
+                category=category if category in categories else "Personal",
+                priority=priority if priority in priorities else "Medium",
+                status=status if status in statuses else "Not Started",
+                due_date=parse_date(raw.get("due_date")),
+                recurrence=recurrence if recurrence in recurrences else "none",
+                tags=[str(tag) for tag in (raw.get("tags") or []) if str(tag).strip()][:20],
+            )
+        )
+        created_tasks += 1
+
+    created_habits = 0
+    skipped_habits = 0
+    habit_categories = {"Personal", "Health", "Fitness", "Learning", "Career", "Finance", "Other"}
+    for raw in data.habits[:200]:
+        name = str(raw.get("name") or "").strip()
+        if not name:
+            skipped_habits += 1
+            continue
+        category = str(raw.get("category") or "Personal")
+        frequency = str(raw.get("frequency") or "daily")
+        preferred = str(raw.get("preferred_time") or "")[:5]
+        preferred_time = None
+        if preferred:
+            try:
+                hour, minute = [int(part) for part in preferred.split(":")]
+                preferred_time = time(hour % 24, minute % 60)
+            except (ValueError, TypeError):
+                preferred_time = None
+        db.add(
+            Habit(
+                user_id=user.id,
+                name=name[:160],
+                category=category if category in habit_categories else "Personal",
+                frequency=frequency if frequency in ("daily", "weekly") else "daily",
+                target_per_week=int(raw.get("target_per_week") or 7),
+                preferred_time=preferred_time,
+                start_date=parse_date(raw.get("start_date")) or date.today(),
+            )
+        )
+        created_habits += 1
+
+    db.commit()
+    return {
+        "created_tasks": created_tasks,
+        "skipped_tasks": skipped_tasks,
+        "created_habits": created_habits,
+        "skipped_habits": skipped_habits,
     }
 
 

@@ -180,6 +180,21 @@ def candidates(db: Session, user: User, now: Optional[datetime] = None) -> list[
             }
         )
 
+    if local_now.weekday() == 6:
+        monday = today - timedelta(days=6)
+        found.append(
+            {
+                "trigger_key": f"weekly-note-{monday.isoformat()}",
+                "action_type": "create_note",
+                "payload": {
+                    "title": f"Weekly review — {monday.isoformat()}",
+                    "content": ai_service.weekly_review(db, user),
+                    "category": "Journal",
+                    "tags": ["agent", "weekly-review"],
+                },
+            }
+        )
+
     if local_now.hour >= 18 and missing_habits:
         remind_at = datetime.combine(today, time(21, 0)).isoformat()
         found.append(

@@ -61,6 +61,13 @@ class EntryJobIn(BaseModel):
     location: str = ""
 
 
+class PipelineIn(BaseModel):
+    company: str = ""
+    job_title: str = ""
+    location: str = ""
+    apply_by: Optional[date] = None
+
+
 def _naive(value: Optional[datetime]) -> Optional[datetime]:
     if value is None or value.tzinfo is None:
         return value
@@ -380,6 +387,61 @@ def entry_to_job(
     db.commit()
     db.refresh(job)
     return {"ok": True, "job_id": job.id}
+
+
+@router.post("/{entry_id}/pipeline")
+def entry_pipeline(
+    entry_id: int,
+    payload: Optional[PipelineIn] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """One tap: job application + apply task + reminder the day before."""
+    entry = owned_or_404(db, TimelineEntry, entry_id, user, "Entry")
+    options = payload or PipelineIn()
+    job = JobApplication(
+        user_id=user.id,
+        company=(options.company or entry.channel_name or "Unknown")[:200],
+        job_title=(options.job_title or entry.title)[:200],
+        location=options.location[:160],
+        job_url=entry.url,
+        application_date=user_today(user),
+        status="Interested",
+        notes=entry.summary,
+    )
+    db.add(job)
+    db.flush()
+    remind_at = None
+    if options.apply_by:
+        remind_at = datetime.combine(
+            options.apply_by - timedelta(days=1), datetime.min.time()
+        ).replace(hour=9)
+    task = Task(
+        user_id=user.id,
+        title=f"Apply: {job.company} — {job.job_title}"[:300],
+        description="\n".join(
+            part
+            for part in [
+                entry.summary,
+                entry.url,
+                f"Apply by: {options.apply_by.isoformat()}" if options.apply_by else "",
+            ]
+            if part
+        ),
+        category="IT Career",
+        priority="High",
+        due_date=options.apply_by,
+        reminder_at=remind_at,
+        job_application_id=job.id,
+        status="Not Started",
+    )
+    entry.is_read = True
+    entry.is_saved = True
+    db.add(task)
+    db.commit()
+    db.refresh(job)
+    db.refresh(task)
+    return {"ok": True, "job_id": job.id, "task_id": task.id}
 
 
 @router.post("/{entry_id}/task")

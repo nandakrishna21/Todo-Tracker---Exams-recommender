@@ -435,7 +435,11 @@ def delete_topic(
 
 # --------------------------------------------------------------- exam analysis
 @router.get("/analytics")
-def exam_analytics(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def exam_analytics(
+    exam_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     today = user_today(user)
     start = today - timedelta(days=29)
     sessions = (
@@ -458,12 +462,10 @@ def exam_analytics(user: User = Depends(get_current_user), db: Session = Depends
             name = "Unassigned"
         by_subject[name] = by_subject.get(name, 0) + session.duration_minutes
 
-    mocks = (
-        db.query(MockTest)
-        .filter(MockTest.user_id == user.id)
-        .order_by(MockTest.taken_on.asc())
-        .all()
-    )
+    mocks_query = db.query(MockTest).filter(MockTest.user_id == user.id)
+    if exam_id:
+        mocks_query = mocks_query.filter(MockTest.exam_id == exam_id)
+    mocks = mocks_query.order_by(MockTest.taken_on.asc()).all()
     trend = [
         {
             "date": m.taken_on.isoformat(),
@@ -485,6 +487,49 @@ def exam_analytics(user: User = Depends(get_current_user), db: Session = Depends
         [{"subject": k, "percent": round(sum(v) / len(v))} for k, v in weak_subjects.items()],
         key=lambda x: x["percent"],
     )
+
+    def _percent(mock: MockTest) -> int:
+        return round(mock.marks_obtained / mock.total_marks * 100) if mock.total_marks else 0
+
+    mocks_v2 = [
+        {
+            "id": mock.id,
+            "name": mock.name,
+            "date": mock.taken_on.isoformat(),
+            "exam_id": mock.exam_id,
+            "percent": _percent(mock),
+            "accuracy": round(mock.correct / mock.attempted * 100) if mock.attempted else 0,
+            "time_per_question_sec": round(mock.time_minutes * 60 / mock.attempted)
+            if mock.attempted
+            else 0,
+            "attempted": mock.attempted,
+            "correct": mock.correct,
+            "incorrect": mock.incorrect,
+            "time_minutes": mock.time_minutes,
+        }
+        for mock in mocks
+    ]
+    subjects_v2 = []
+    for name, percents in weak_subjects.items():
+        subjects_v2.append(
+            {
+                "subject": name,
+                "avg_percent": round(sum(percents) / len(percents)),
+                "latest_percent": round(percents[-1]),
+                "delta_percent": round(percents[-1] - percents[0]),
+                "mocks": len(percents),
+                "sparkline": [round(value) for value in percents[-10:]],
+            }
+        )
+    subjects_v2.sort(key=lambda row: row["avg_percent"])
+    weak_areas = [
+        {
+            "subject": row["subject"],
+            "avg_percent": row["avg_percent"],
+            "advice": f"Prioritise {row['subject']}: revise weak topics and take a sectional mock.",
+        }
+        for row in subjects_v2[:5]
+    ]
     return {
         "total_minutes": sum(by_day.values()),
         "daily_minutes": [{"date": k, "minutes": v} for k, v in sorted(by_day.items())],
@@ -494,6 +539,57 @@ def exam_analytics(user: User = Depends(get_current_user), db: Session = Depends
         ],
         "mock_trend": trend,
         "weak_subjects": weak,
+        "mocks_v2": mocks_v2,
+        "subjects_v2": subjects_v2,
+        "weak_areas": weak_areas,
+    }
+
+
+@router.get("/study-calendar")
+def study_calendar(
+    days: int = 180,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Per-day study minutes for the streak calendar grid."""
+    from ..deps import user_tz
+
+    tz = user_tz(user)
+    today = user_today(user)
+    span = max(7, min(days, 400))
+    start = today - timedelta(days=span - 1)
+    sessions = (
+        db.query(StudySession)
+        .filter(
+            StudySession.user_id == user.id,
+            StudySession.started_at >= datetime.combine(start, datetime.min.time()),
+        )
+        .all()
+    )
+    by_day: dict[str, int] = {}
+    for session in sessions:
+        local = session.started_at.astimezone(tz).date() if session.started_at.tzinfo else session.started_at.date()
+        key = local.isoformat()
+        by_day[key] = by_day.get(key, 0) + session.duration_minutes
+
+    streak = 0
+    cursor = today
+    if by_day.get(cursor.isoformat(), 0) == 0:
+        cursor -= timedelta(days=1)
+    while by_day.get(cursor.isoformat(), 0) > 0:
+        streak += 1
+        cursor -= timedelta(days=1)
+
+    rows = []
+    for offset in range(span):
+        day = start + timedelta(days=offset)
+        rows.append({"date": day.isoformat(), "minutes": by_day.get(day.isoformat(), 0)})
+    return {
+        "days": rows,
+        "streak_days": streak,
+        "total_minutes": sum(by_day.values()),
+        "active_days": sum(1 for value in by_day.values() if value > 0),
+        "end": today.isoformat(),
     }
 
 

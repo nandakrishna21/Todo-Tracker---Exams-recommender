@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import re
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -461,4 +462,66 @@ def delete_offer(
     db.delete(offer)
     db.commit()
     return {"ok": True}
+
+
+STOPWORDS = {
+    "the", "and", "for", "with", "you", "are", "will", "our", "your", "this", "that",
+    "from", "have", "has", "can", "all", "any", "per", "via", "etc", "role", "job",
+    "work", "team", "years", "year", "experience", "required", "looking", "join",
+    "us", "who", "what", "when", "where", "into", "over", "more", "than", "then",
+    "them", "they", "about", "also", "like", "such", "other", "within", "using",
+    "use", "used", "strong", "good", "excellent", "ability", "skills", "skill",
+}
+
+
+def _keywords(text: str, limit: int = 40) -> list[str]:
+    counts: dict[str, int] = {}
+    for token in re.findall(r"[a-z][a-z+#.]{2,}", (text or "").lower()):
+        word = token.strip(".+")
+        if len(word) < 3 or word in STOPWORDS:
+            continue
+        counts[word] = counts.get(word, 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [word for word, _ in ranked[:limit]]
+
+
+class MatchIn(BaseModel):
+    jd_text: str = Field(min_length=20, max_length=20000)
+    resume_text: str = ""
+    resume_id: Optional[int] = None
+
+
+@router.post("/match")
+def match_resume(
+    data: MatchIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Keyword coverage of a job description against resume text."""
+    corpus = data.resume_text or ""
+    if data.resume_id:
+        resume = owned_or_404(db, ResumeVersion, data.resume_id, user, "Resume")
+        corpus = "\n".join(part for part in [corpus, resume.name, resume.notes] if part)
+    if not corpus.strip():
+        raise HTTPException(status_code=400, detail="Add resume text or choose a saved resume with notes.")
+    keywords = _keywords(data.jd_text)
+    if not keywords:
+        raise HTTPException(status_code=400, detail="No keywords found in the job description.")
+    corpus_tokens = set(re.findall(r"[a-z][a-z+#.]{2,}", corpus.lower()))
+    matched = [word for word in keywords if word in corpus_tokens]
+    missing = [word for word in keywords if word not in corpus_tokens]
+    score = round(len(matched) / len(keywords) * 100)
+    return {
+        "score": score,
+        "total_keywords": len(keywords),
+        "matched": matched,
+        "missing": missing[:20],
+        "tip": (
+            "Strong match — tailor your summary and bullets to the top missing terms."
+            if score >= 70
+            else "Add evidence for the missing keywords instead of copying them verbatim."
+            if score >= 40
+            else "Big gaps: prioritise the missing skills or re-scope to a closer role."
+        ),
+    }
 

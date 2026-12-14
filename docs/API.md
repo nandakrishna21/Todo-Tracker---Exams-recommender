@@ -173,7 +173,36 @@ Resume versions (one can be the default) and offer/CTC tracking (Pending → Acc
 | --- | --- |
 | GET | `/exams/revision-queue?limit=10` |
 
-Incomplete topics ranked weakest first (Needs Revision → Learning → Practiced → Not Started, then priority and completion), with exam countdowns — the spaced-repetition queue shown on the Exams page.
+Incomplete topics ranked weakest first (Needs Revision → Learning → Practiced → Not Started, then priority and completion), with exam countdowns — the spaced-repetition queue shown on the Exams page. Exam subjects also expose `coverage_percentage`, `completed_topics` and `total_topics`.
+
+| Method | Path |
+| --- | --- |
+| GET | `/exams/study-calendar?days=180` (per-day study minutes, streak, totals) |
+| GET | `/exams/analytics?exam_id=` (extended with `mocks_v2`, `subjects_v2`, `weak_areas`) |
+
+`mocks_v2` adds per-mock accuracy and seconds-per-question; `subjects_v2` adds per-subject average/trend sparklines; `weak_areas` names the weakest subjects with advice.
+
+## Flashcards (spaced repetition)
+
+| Method | Path |
+| --- | --- |
+| GET | `/flashcards?due=true` |
+| POST | `/flashcards` |
+| POST | `/flashcards/from-topic` (`{topic_id}`) |
+| PATCH / DELETE | `/flashcards/{card_id}` |
+| POST | `/flashcards/{card_id}/review` (`{grade: 0..5}`, simplified SM-2) |
+
+Grades below 3 repeat the card today and count a lapse; higher grades schedule 1 → 6 → `interval × ease` days out with ease clamped at 1.3.
+
+## Career matching & import
+
+| Method | Path |
+| --- | --- |
+| POST | `/career/match` (`{jd_text, resume_text?, resume_id?}` → score, matched/missing keywords, tip) |
+| POST | `/settings/import` (`{tasks[], habits[]}` → created/skipped counts) |
+| GET | `/push/devices` / `DELETE /push/devices/{id}` |
+
+Timeline entries gain `POST /timeline/{id}/pipeline` (job + apply task + day-before reminder). Application follow-ups are nudged automatically on days 0/3/7/14/21/30 after applying via `/calendar/reminders/due` (`source: "job"`). The agent also proposes a saved weekly-review note on Sundays.
 
 ## AI
 

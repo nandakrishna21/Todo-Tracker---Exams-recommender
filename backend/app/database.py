@@ -73,6 +73,12 @@ def _ensure_schema() -> None:
             )
         if "trigger_key" not in columns:
             statements.append("ALTER TABLE ai_action_logs ADD COLUMN trigger_key VARCHAR(120)")
+    if "push_subscriptions" in tables:
+        columns = {column["name"] for column in inspector.get_columns("push_subscriptions")}
+        if "user_agent" not in columns:
+            statements.append(
+                "ALTER TABLE push_subscriptions ADD COLUMN user_agent VARCHAR(300) DEFAULT ''"
+            )
     if statements:
         with engine.begin() as connection:
             for statement in statements:

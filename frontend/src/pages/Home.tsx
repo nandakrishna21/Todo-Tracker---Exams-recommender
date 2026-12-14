@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../components/Icon";
 import { ProgressBar, Ring, Skeleton } from "../components/ui";
@@ -51,6 +51,102 @@ function CheckCircle({
     >
       {busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Icon name="check" size={13} strokeWidth={3} />}
     </button>
+  );
+}
+
+function MorningBrief({ titles }: { titles: string[] }) {
+  const [weather, setWeather] = useState<string | null>(null);
+  const { data: aiStatus } = useApi<{ pending_actions?: number }>("/ai/status", [], false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async (lat: number, lon: number) => {
+      try {
+        const response = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`,
+        );
+        if (!response.ok || cancelled) return;
+        const payload = (await response.json()) as {
+          current?: { temperature_2m?: number; weather_code?: number };
+        };
+        const temp = payload.current?.temperature_2m;
+        const code = payload.current?.weather_code;
+        if (typeof temp !== "number") return;
+        const label =
+          code === undefined
+            ? ""
+            : code === 0
+              ? "clear"
+              : code <= 3
+                ? "partly cloudy"
+                : code <= 48
+                  ? "foggy"
+                  : code <= 67
+                    ? "rainy"
+                    : code <= 77
+                      ? "snowy"
+                      : code <= 82
+                        ? "rainy"
+                        : "stormy";
+        if (!cancelled) setWeather(`${Math.round(temp)}°C ${label}`.trim());
+      } catch {
+        /* weather optional */
+      }
+    };
+    const cached = localStorage.getItem("lifeos:geo");
+    if (cached) {
+      try {
+        const { lat, lon } = JSON.parse(cached) as { lat: number; lon: number };
+        void load(lat, lon);
+        return;
+      } catch {
+        /* fall through */
+      }
+    }
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          try {
+            localStorage.setItem("lifeos:geo", JSON.stringify({ lat: latitude, lon: longitude }));
+          } catch {
+            /* ignore */
+          }
+          void load(latitude, longitude);
+        },
+        () => undefined,
+        { timeout: 4000 },
+      );
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const pending = aiStatus?.pending_actions ?? 0;
+  if (!titles.length && !weather && !pending) return null;
+
+  return (
+    <section className="card p-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p className="section-title">Morning brief</p>
+        {weather && <span className="text-xs font-semibold">{weather}</span>}
+        {pending > 0 && (
+          <Link to="/ai" className="text-xs font-semibold text-amber-600 hover:underline dark:text-amber-300">
+            {pending} agent proposal(s) waiting
+          </Link>
+        )}
+      </div>
+      {titles.length > 0 ? (
+        <ul className="muted mt-2 list-disc space-y-1 pl-5 text-sm">
+          {titles.map((title) => (
+            <li key={title}>{title}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted mt-2 text-sm">Your top list is clear. A clean slate — make it count.</p>
+      )}
+    </section>
   );
 }
 
@@ -144,6 +240,8 @@ export function HomePage() {
           <p className="muted mt-2 text-[11px]">Tip: press ? anywhere for keyboard shortcuts, and enable push in Settings for closed-app reminders.</p>
         </section>
       )}
+
+      <MorningBrief titles={openTasks.slice(0, 3).map((task) => task.title)} />
 
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 p-5 text-white shadow-lg shadow-indigo-600/20 sm:p-6">
         <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl" />

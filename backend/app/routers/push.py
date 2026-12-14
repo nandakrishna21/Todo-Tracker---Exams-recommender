@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -47,6 +48,7 @@ def status(user: User = Depends(get_current_user), db: Session = Depends(get_db)
 @router.post("/subscribe")
 def subscribe(
     payload: SubscriptionIn,
+    user_agent: str = Header(default=""),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -63,8 +65,51 @@ def subscribe(
         data["expirationTime"] = payload.expirationTime
     if existing:
         existing.data = data
+        existing.user_agent = user_agent[:300]
     else:
-        db.add(PushSubscription(user_id=user.id, endpoint=payload.endpoint, data=data))
+        db.add(
+            PushSubscription(
+                user_id=user.id,
+                endpoint=payload.endpoint,
+                data=data,
+                user_agent=user_agent[:300],
+            )
+        )
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/devices")
+def list_devices(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(PushSubscription)
+        .filter(PushSubscription.user_id == user.id)
+        .order_by(PushSubscription.created_at.desc())
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "host": urlparse(row.endpoint).netloc or "push service",
+                "user_agent": row.user_agent,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.delete("/devices/{device_id}")
+def revoke_device(
+    device_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(PushSubscription, device_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Device not found")
+    db.delete(row)
     db.commit()
     return {"ok": True}
 

@@ -487,6 +487,111 @@ function ResumesOffersSection() {
   );
 }
 
+function MatchCard() {
+  const toast = useToast();
+  const resumesState = useApi<{ items: ResumeVersion[] }>("/career/resumes");
+  const [jdText, setJdText] = useState("");
+  const [resumeText, setResumeText] = useState("");
+  const [resumeId, setResumeId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{
+    score: number;
+    matched: string[];
+    missing: string[];
+    tip: string;
+  } | null>(null);
+
+  const run = async () => {
+    if (jdText.trim().length < 20) {
+      toast.error("Paste a fuller job description (20+ characters).");
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = await api.post<{
+        score: number;
+        matched: string[];
+        missing: string[];
+        tip: string;
+      }>("/career/match", {
+        jd_text: jdText,
+        resume_text: resumeText,
+        resume_id: resumeId ? Number(resumeId) : null,
+      });
+      setResult(body);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not score the match");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card mb-4 p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="section-title">Resume ↔ JD match</p>
+        <span className="muted text-[11px]">Keyword coverage score</span>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Field label="Job description">
+          <textarea
+            className="input min-h-[120px]"
+            value={jdText}
+            onChange={(event) => setJdText(event.target.value)}
+            placeholder="Paste the job description here…"
+          />
+        </Field>
+        <div className="space-y-3">
+          <Field label="Saved resume (uses its notes)">
+            <select className="input" value={resumeId} onChange={(event) => setResumeId(event.target.value)}>
+              <option value="">None — type resume text below</option>
+              {(resumesState.data?.items ?? []).map((resume) => (
+                <option key={resume.id} value={resume.id}>
+                  {resume.name}
+                  {resume.is_default ? " (default)" : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Or paste resume text">
+            <textarea
+              className="input min-h-[72px]"
+              value={resumeText}
+              onChange={(event) => setResumeText(event.target.value)}
+              placeholder="Skills, tools, projects from your resume…"
+            />
+          </Field>
+        </div>
+      </div>
+      <button type="button" className="btn-primary mt-3" disabled={busy} onClick={() => void run()}>
+        {busy ? <Spinner size={14} /> : <Icon name="analytics" size={14} />} Score match
+      </button>
+      {result && (
+        <div className="mt-4 rounded-xl bg-[var(--card-soft)] p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={cn("text-2xl font-black", result.score >= 70 ? "text-emerald-500" : result.score >= 40 ? "text-amber-500" : "text-rose-500")}>
+              {result.score}%
+            </span>
+            <p className="muted max-w-md text-xs leading-relaxed">{result.tip}</p>
+          </div>
+          {result.missing.length > 0 && (
+            <p className="mt-2 text-xs">
+              <span className="font-bold text-rose-500">Missing: </span>
+              {result.missing.join(", ")}
+            </p>
+          )}
+          {result.matched.length > 0 && (
+            <p className="mt-1 text-xs">
+              <span className="font-bold text-emerald-500">Matched: </span>
+              {result.matched.join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function CareerPage() {
   const toast = useToast();
   const [tab, setTab] = useState<"jobs" | "interviews">("jobs");
@@ -606,6 +711,7 @@ export function CareerPage() {
       </div>
 
       <ResumesOffersSection />
+      <MatchCard />
 
       <Tabs
         items={[

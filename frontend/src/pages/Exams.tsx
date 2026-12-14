@@ -19,7 +19,7 @@ import {
 } from "../components/ui";
 import { useToast } from "../context/ToastContext";
 import { api, isOfflineError } from "../lib/api";
-import type { Exam, ExamSubject, ExamTopic, MockScore, MockTest, RevisionQueueItem, StudySession } from "../lib/types";
+import type { Exam, ExamSubject, ExamTopic, MockAnalyticsData, MockScore, MockTest, RevisionQueueItem, StudyCalendarData, StudySession } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { cn, formatDate, formatShortDate, minutesToHm, priorityClass, statusClass, todayISO } from "../lib/utils";
 
@@ -288,6 +288,17 @@ function ExamCard({ exam, onEdit }: { exam: Exam; onEdit: (exam: Exam) => void }
           <span className="text-right font-semibold">{minutesToHm(stats.study_minutes)}</span>
         </div>
       </div>
+      {exam.subjects.length > 0 && (
+        <div className="mt-3 space-y-1.5 border-t border-[var(--border)] pt-3">
+          {exam.subjects.slice(0, 4).map((subject) => (
+            <div key={subject.id} className="flex items-center gap-2 text-[11px]">
+              <span className="w-24 shrink-0 truncate font-medium">{subject.name}</span>
+              <ProgressBar value={subject.coverage_percentage ?? 0} className="flex-1" />
+              <span className="muted w-9 shrink-0 text-right font-semibold">{subject.coverage_percentage ?? 0}%</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
         <div className="flex min-w-0 items-center gap-1.5 text-xs">
           <Icon name="calendar" size={14} className="text-[var(--muted)]" />
@@ -306,6 +317,106 @@ function ExamCard({ exam, onEdit }: { exam: Exam; onEdit: (exam: Exam) => void }
         </div>
       </div>
     </div>
+  );
+}
+
+function StudyCalendarCard() {
+  const { data } = useApi<StudyCalendarData>("/exams/study-calendar?days=182");
+  if (!data || !data.days.length) return null;
+  const byDate = new Map(data.days.map((day) => [day.date, day.minutes]));
+  const start = data.days[0].date;
+  const lead = new Date(`${start}T12:00:00`).getDay();
+  const total = data.days.length;
+  const cells: ({ date: string; minutes: number } | null)[] = [
+    ...Array.from({ length: lead }, () => null),
+    ...data.days.map((day) => ({ date: day.date, minutes: byDate.get(day.date) ?? 0 })),
+  ];
+  void total;
+  const shade = (minutes: number) =>
+    minutes >= 120
+      ? "bg-emerald-600"
+      : minutes >= 60
+        ? "bg-emerald-500"
+        : minutes >= 30
+          ? "bg-emerald-400/70"
+          : minutes > 0
+            ? "bg-emerald-300/50"
+            : "bg-[var(--card-soft)]";
+  return (
+    <section className="card mb-4 p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="section-title">Study streak</p>
+        <span className="muted text-[11px]">
+          {data.streak_days}d streak · {data.active_days} active days · {minutesToHm(data.total_minutes)} total
+        </span>
+      </div>
+      <div className="overflow-x-auto pb-1">
+        <div className="grid grid-flow-col grid-rows-7 gap-1" style={{ gridAutoColumns: "13px", width: "max-content" }}>
+          {cells.map((cell, index) =>
+            cell === null ? (
+              <span key={`lead-${index}`} className="aspect-square w-full opacity-0" aria-hidden />
+            ) : (
+              <span
+                key={cell.date}
+                title={`${cell.date} · ${cell.minutes} min`}
+                className={cn("aspect-square w-full rounded-[3px]", shade(cell.minutes))}
+              />
+            ),
+          )}
+        </div>
+      </div>
+      <div className="muted mt-2 flex items-center gap-1.5 text-[10px] font-medium">
+        Less
+        {["bg-[var(--card-soft)]", "bg-emerald-300/50", "bg-emerald-400/70", "bg-emerald-500", "bg-emerald-600"].map((cls) => (
+          <span key={cls} className={cn("h-2.5 w-2.5 rounded-[3px]", cls)} />
+        ))}
+        More · last 6 months
+      </div>
+    </section>
+  );
+}
+
+function MockAnalyticsCard() {
+  const { data } = useApi<MockAnalyticsData>("/exams/analytics");
+  if (!data || !data.mocks_v2.length) return null;
+  const recent = [...data.mocks_v2].reverse().slice(0, 5);
+  return (
+    <section className="card mb-4 p-4">
+      <p className="section-title mb-3">Mock analytics</p>
+      {data.subjects_v2.length > 0 && (
+        <div className="mb-3 space-y-2">
+          {data.subjects_v2.map((row) => (
+            <div key={row.subject} className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="truncate font-semibold">{row.subject}</span>
+                  <span className="muted shrink-0">
+                    avg {row.avg_percent}% · latest {row.latest_percent}%
+                    <span className={row.delta_percent >= 0 ? "text-emerald-500" : "text-rose-500"}>
+                      {" "}{row.delta_percent >= 0 ? "▲" : "▼"}{Math.abs(row.delta_percent)}
+                    </span>
+                  </span>
+                </div>
+                <Sparkline values={row.sparkline} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {data.weak_areas.length > 0 && (
+        <div className="mb-3 rounded-xl bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-700 dark:text-amber-200">
+          <span className="font-bold">Weak areas: </span>
+          {data.weak_areas.map((area) => area.advice).join(" ")}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {recent.map((mock) => (
+          <span key={mock.id} className="chip" title={`${mock.date}`}>
+            {mock.name}: {mock.percent}% · acc {mock.accuracy}% · {mock.time_per_question_sec}s/q
+          </span>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -347,6 +458,13 @@ function RevisionQueueCard() {
               </p>
             </div>
             <Badge className={priorityClass(item.priority)}>{item.priority}</Badge>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => void api.post("/flashcards/from-topic", { topic_id: item.id }).then(() => toast.success(`Flashcard created from ${item.name}`)).catch(() => toast.error("Could not create flashcard"))}
+            >
+              <Icon name="brain" size={11} /> Card
+            </button>
             <button type="button" className="chip" onClick={() => void markRevised(item)}>
               <Icon name="check" size={11} /> Revised
             </button>
@@ -393,6 +511,8 @@ export function ExamsPage() {
       />
 
       <RevisionQueueCard />
+      <StudyCalendarCard />
+      <MockAnalyticsCard />
 
       {exams.length > 0 && (
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">

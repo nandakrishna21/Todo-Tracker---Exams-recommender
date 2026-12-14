@@ -202,6 +202,32 @@ function HabitCard({
             {habit.category} · {habit.frequency === "daily" ? "Every day" : `${habit.target_per_week}× / week`}
             {habit.preferred_time ? ` · ${formatTime12(habit.preferred_time.slice(0, 5))}` : ""}
           </p>
+          {(() => {
+            const milestones = [7, 30, 90, 180, 365];
+            const earned = milestones.filter((days) => habit.stats.longest_streak >= days);
+            const next = milestones.find((days) => habit.stats.longest_streak < days);
+            if (!earned.length && habit.stats.longest_streak === 0) return null;
+            return (
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {earned.map((days) => (
+                  <span key={days} className="chip px-1.5 py-0 text-[10px] font-bold text-amber-600 dark:text-amber-300" title={`${days}-day streak badge`}>
+                    <Icon name="flame" size={10} /> {days}d badge
+                  </span>
+                ))}
+                {next && <span className="muted text-[10px]">Next badge: {next}d</span>}
+                <button
+                  type="button"
+                  className="chip px-1.5 py-0 text-[10px] font-semibold text-[var(--primary)]"
+                  onClick={() => {
+                    const text = `${habit.name}: ${habit.stats.current_streak}-day streak (best ${habit.stats.longest_streak}) — LifeOS`;
+                    void navigator.clipboard?.writeText(text).catch(() => undefined);
+                  }}
+                >
+                  Share streak
+                </button>
+              </div>
+            );
+          })()}
         </div>
         <div className="flex shrink-0 gap-1">
           <button type="button" className="icon-btn h-8 w-8" onClick={onHistory} aria-label="View habit history"><Icon name="calendar" size={14} /></button>

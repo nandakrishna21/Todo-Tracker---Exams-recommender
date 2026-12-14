@@ -171,6 +171,9 @@ export interface ExamSubject {
   id: number;
   name: string;
   sort_order: number;
+  coverage_percentage?: number;
+  completed_topics?: number;
+  total_topics?: number;
   topics: ExamTopic[];
 }
 
@@ -595,6 +598,64 @@ export interface RevisionQueueItem {
   learning_status: string;
   revision_status: string;
   completion_percentage: number;
+}
+
+export interface Flashcard {
+  id: number;
+  topic_id: number | null;
+  exam_id: number | null;
+  front: string;
+  back: string;
+  ease: number;
+  interval_days: number;
+  repetitions: number;
+  lapses: number;
+  due_date: string;
+  tags: string[];
+}
+
+export interface StudyCalendarData {
+  days: { date: string; minutes: number }[];
+  streak_days: number;
+  total_minutes: number;
+  active_days: number;
+  end: string;
+}
+
+export interface MockAnalyticsData {
+  total_minutes: number;
+  daily_minutes: { date: string; minutes: number }[];
+  subject_minutes: { subject: string; minutes: number }[];
+  mock_trend: { date: string; name: string; percent: number; accuracy: number }[];
+  weak_subjects: { subject: string; percent: number }[];
+  mocks_v2: {
+    id: number;
+    name: string;
+    date: string;
+    percent: number;
+    accuracy: number;
+    time_per_question_sec: number;
+    attempted: number;
+    correct: number;
+    incorrect: number;
+    time_minutes: number;
+  }[];
+  subjects_v2: {
+    subject: string;
+    avg_percent: number;
+    latest_percent: number;
+    delta_percent: number;
+    mocks: number;
+    sparkline: number[];
+  }[];
+  weak_areas: { subject: string; avg_percent: number; advice: string }[];
+}
+
+export interface PushDevice {
+  id: number;
+  host: string;
+  user_agent: string;
+  created_at?: string;
 }
 
 

@@ -111,6 +111,35 @@ def routine_dict(routine: Routine) -> dict:
 
 def exam_dict(exam: Exam, subjects: Optional[Iterable[ExamSubject]] = None) -> dict:
     subject_list = list(subjects) if subjects is not None else list(exam.subjects)
+
+    def subject_row(subject: ExamSubject) -> dict:
+        topics = sorted(subject.topics, key=lambda x: x.id)
+        coverage = (
+            round(sum(t.completion_percentage for t in topics) / len(topics)) if topics else 0
+        )
+        return {
+            "id": subject.id,
+            "name": subject.name,
+            "sort_order": subject.sort_order,
+            "coverage_percentage": coverage,
+            "completed_topics": sum(1 for t in topics if t.learning_status == "Completed"),
+            "total_topics": len(topics),
+            "topics": [
+                {
+                    "id": t.id,
+                    "name": t.name,
+                    "priority": t.priority,
+                    "learning_status": t.learning_status,
+                    "study_minutes": t.study_minutes,
+                    "completion_percentage": t.completion_percentage,
+                    "revision_status": t.revision_status,
+                    "notes": t.notes,
+                    "resource_links": t.resource_links or [],
+                }
+                for t in topics
+            ],
+        }
+
     return {
         "id": exam.id,
         "name": exam.name,
@@ -125,28 +154,7 @@ def exam_dict(exam: Exam, subjects: Optional[Iterable[ExamSubject]] = None) -> d
         "important_links": exam.important_links or [],
         "notes": exam.notes,
         "created_at": exam.created_at,
-        "subjects": [
-            {
-                "id": s.id,
-                "name": s.name,
-                "sort_order": s.sort_order,
-                "topics": [
-                    {
-                        "id": t.id,
-                        "name": t.name,
-                        "priority": t.priority,
-                        "learning_status": t.learning_status,
-                        "study_minutes": t.study_minutes,
-                        "completion_percentage": t.completion_percentage,
-                        "revision_status": t.revision_status,
-                        "notes": t.notes,
-                        "resource_links": t.resource_links or [],
-                    }
-                    for t in sorted(s.topics, key=lambda x: x.id)
-                ],
-            }
-            for s in sorted(subject_list, key=lambda x: (x.sort_order, x.id))
-        ],
+        "subjects": [subject_row(s) for s in sorted(subject_list, key=lambda x: (x.sort_order, x.id))],
     }
 
 
