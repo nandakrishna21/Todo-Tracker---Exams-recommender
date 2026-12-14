@@ -8,11 +8,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from .config import settings
 from .models import Base
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
+def _normalize_database_url(url: str) -> str:
+    url = (url or "").strip()
+    scheme, separator, rest = url.partition("://")
+    if not separator:
+        return url
+    if scheme in {"postgres", "postgresql", "postgresql+psycop", "postgresql+psycopg"}:
+        return f"postgresql+psycopg://{rest}"
+    return url
 
 
-if settings.database_url.startswith("sqlite"):
+database_url = _normalize_database_url(settings.database_url)
+
+connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+engine = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True)
+
+
+if database_url.startswith("sqlite"):
 
     @event.listens_for(engine, "connect")
     def _sqlite_pragmas(dbapi_connection, _):
