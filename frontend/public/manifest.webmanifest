@@ -1,6 +1,7 @@
 {
   "name": "LifeOS — Personal Command Center",
   "short_name": "LifeOS",
+  "id": "./",
   "description": "Organize your day, prepare for exams, manage your career, build better habits and achieve your goals.",
   "start_url": "./",
   "scope": "./",

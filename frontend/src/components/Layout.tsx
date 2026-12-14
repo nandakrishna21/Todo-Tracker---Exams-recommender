@@ -6,8 +6,10 @@ import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
 import { flushQueue, queueLength } from "../lib/offline";
 import type { Reminder } from "../lib/types";
+import { useInstallPrompt } from "../lib/useInstallPrompt";
 import { cn, initials } from "../lib/utils";
 import { Icon, Logo } from "./Icon";
+import { InstallBanner } from "./InstallBanner";
 import { SheetHeader } from "./ui";
 
 const mainNav = [
@@ -128,6 +130,7 @@ export function Layout() {
   const [online, setOnline] = useState(() => navigator.onLine);
   const [stale, setStale] = useState(false);
   const [queued, setQueued] = useState(queueLength);
+  const { available: installAvailable, install: runInstall, isStandalone, isIOS } = useInstallPrompt();
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -179,6 +182,14 @@ export function Layout() {
   const doLogout = async () => {
     await logout();
     navigate("/login", { replace: true });
+  };
+
+  const installApp = async () => {
+    const outcome = await runInstall();
+    if (outcome === "accepted") push("success", "LifeOS installed");
+    else if (outcome === "dismissed") push("info", "Installation dismissed");
+    else if (isIOS) push("info", "Tap the Share icon, then “Add to Home Screen”.");
+    else push("info", "Open your browser menu, then choose “Install app”.");
   };
 
   const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
@@ -268,32 +279,31 @@ export function Layout() {
           </div>
         </header>
 
-        {(!online || stale || queued > 0) && (
-          <div className="mx-auto w-full max-w-6xl px-4 pt-3 sm:px-6">
-            {!online && (
-              <div className="flex items-center gap-2 rounded-xl border border-amber-300/50 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
-                <Icon name="alert" size={15} /> You are offline. Cached data is shown; new changes are queued.
-              </div>
-            )}
-            {online && queued > 0 && (
-              <button
-                type="button"
-                onClick={() => void flushQueue()}
-                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-medium"
-              >
-                <span className="flex items-center gap-2">
-                  <Icon name="refresh" size={15} /> {queued} change(s) waiting to sync
-                </span>
-                <span className="text-[var(--primary)]">Sync now</span>
-              </button>
-            )}
-            {online && stale && (
-              <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-medium">
-                <Icon name="clock" size={15} /> Showing saved data while reconnecting.
-              </div>
-            )}
-          </div>
-        )}
+        <div className="mx-auto w-full max-w-6xl space-y-2 px-4 pt-3 sm:px-6">
+          <InstallBanner />
+          {!online && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-300/50 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+              <Icon name="alert" size={15} /> You are offline. Cached data is shown; new changes are queued.
+            </div>
+          )}
+          {online && queued > 0 && (
+            <button
+              type="button"
+              onClick={() => void flushQueue()}
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-medium"
+            >
+              <span className="flex items-center gap-2">
+                <Icon name="refresh" size={15} /> {queued} change(s) waiting to sync
+              </span>
+              <span className="text-[var(--primary)]">Sync now</span>
+            </button>
+          )}
+          {online && stale && (
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-medium">
+              <Icon name="clock" size={15} /> Showing saved data while reconnecting.
+            </div>
+          )}
+        </div>
 
         <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-4 sm:px-6 lg:pb-10 lg:pt-8">
           <Outlet />
@@ -360,6 +370,25 @@ export function Layout() {
                 </NavLink>
               ))}
             </div>
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={() => void installApp()}
+                className="mt-3 flex w-full items-center justify-between rounded-2xl border border-[var(--border)] p-3 text-left"
+              >
+                <div>
+                  <p className="text-sm font-semibold">Install app</p>
+                  <p className="muted text-xs">
+                    {installAvailable
+                      ? "Add LifeOS to your home screen"
+                      : isIOS
+                        ? "Tap Share, then “Add to Home Screen”"
+                        : "Browser menu → Install app"}
+                  </p>
+                </div>
+                <Icon name="download" size={18} className="text-[var(--primary)]" />
+              </button>
+            )}
             <div className="mt-4 flex items-center justify-between rounded-2xl border border-[var(--border)] p-3">
               <div>
                 <p className="text-sm font-semibold">Theme</p>
