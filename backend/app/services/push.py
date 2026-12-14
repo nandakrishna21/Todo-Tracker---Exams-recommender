@@ -20,6 +20,34 @@ def configured() -> bool:
     return bool(settings.push_vapid_private_key and settings.push_vapid_public_key)
 
 
+def _pem_private_key(value: str) -> str:
+    """Accept PEM text or a single-line base64url raw private key (env-friendly)."""
+    import base64
+
+    cleaned = (value or "").strip().replace("\\n", "\n")
+    if "BEGIN" in cleaned:
+        return cleaned
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        padded = cleaned + "=" * (-len(cleaned) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode())
+        if len(raw) == 32:
+            private_key = ec.derive_private_key(
+                int.from_bytes(raw, "big"), ec.SECP256R1()
+            )
+        else:
+            private_key = serialization.load_der_private_key(raw, password=None)
+        return private_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        ).decode()
+    except Exception:
+        return cleaned
+
+
 def send(subscription: PushSubscription, payload: dict) -> None:
     from pywebpush import WebPushException, webpush
 
@@ -27,7 +55,7 @@ def send(subscription: PushSubscription, payload: dict) -> None:
         webpush(
             subscription_info=json.loads(json.dumps(subscription.data)),
             data=json.dumps(payload),
-            vapid_private_key=settings.push_vapid_private_key,
+            vapid_private_key=_pem_private_key(settings.push_vapid_private_key),
             vapid_claims={"sub": f"mailto:{settings.push_contact_email}"},
             timeout=15,
         )

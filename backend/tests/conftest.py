@@ -14,6 +14,9 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///./.lifeos_test_startup.db")
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["OPENROUTER_API_KEY"] = ""
 os.environ["OLLAMA_BASE_URL"] = ""
+os.environ["PUSH_VAPID_PUBLIC_KEY"] = ""
+os.environ["PUSH_VAPID_PRIVATE_KEY"] = ""
+os.environ["PUSH_CRON_SECRET"] = ""
 
 from app.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
