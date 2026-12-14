@@ -42,29 +42,34 @@ export function HabitHeatmap({
 
   return (
     <div>
-      <div className="grid grid-flow-col grid-rows-7 gap-1" style={{ gridAutoColumns: "minmax(0, 1fr)" }}>
-        {Array.from({ length: lead }, (_, index) => (
-          <span key={`lead-${index}`} className="aspect-square w-full rounded-[3px] opacity-0" aria-hidden />
-        ))}
-        {days.map((date) => {
-          const status = statuses[date];
-          const future = date > today;
-          return (
-            <button
-              key={date}
-              type="button"
-              disabled={future}
-              onClick={() => onSelect(date)}
-              title={`${date}${status ? ` · ${LABELS[status] || status}` : " · no entry"}`}
-              aria-label={`${date} ${status || "no entry"}`}
-              className={cn(
-                "aspect-square w-full rounded-[3px] transition hover:ring-2 hover:ring-[var(--primary)]/50",
-                status ? COLORS[status] || "bg-[var(--muted)]/40" : "bg-[var(--card-soft)]",
-                future && "opacity-30",
-              )}
-            />
-          );
-        })}
+      <div className="overflow-x-auto pb-1">
+        <div
+          className="grid grid-flow-col grid-rows-7 gap-1"
+          style={{ gridAutoColumns: "13px", width: "max-content" }}
+        >
+          {Array.from({ length: lead }, (_, index) => (
+            <span key={`lead-${index}`} className="aspect-square w-full rounded-[3px] opacity-0" aria-hidden />
+          ))}
+          {days.map((date) => {
+            const status = statuses[date];
+            const future = date > today;
+            return (
+              <button
+                key={date}
+                type="button"
+                disabled={future}
+                onClick={() => onSelect(date)}
+                title={`${date}${status ? ` · ${LABELS[status] || status}` : " · no entry"}`}
+                aria-label={`${date} ${status || "no entry"}`}
+                className={cn(
+                  "aspect-square w-full rounded-[3px] transition hover:ring-2 hover:ring-[var(--primary)]/50",
+                  status ? COLORS[status] || "bg-[var(--muted)]/40" : "bg-[var(--card-soft)]",
+                  future && "opacity-30",
+                )}
+              />
+            );
+          })}
+        </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-[10px] font-medium text-[var(--muted)]">
         {(["completed", "skipped", "missed"] as const).map((status) => (
@@ -75,7 +80,7 @@ export function HabitHeatmap({
         <span className="flex items-center gap-1">
           <span className="h-2.5 w-2.5 rounded-[3px] bg-[var(--card-soft)]" /> No entry
         </span>
-        <span className="ml-auto">Tap a day to update it</span>
+        <span className="w-full sm:ml-auto sm:w-auto">Tap a day to update it</span>
       </div>
     </div>
   );

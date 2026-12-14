@@ -423,6 +423,30 @@ def due_reminders(user: User = Depends(get_current_user), db: Session = Depends(
             )
 
     today = now_wall.date()
+    due_tasks = (
+        db.query(Task)
+        .filter(
+            Task.user_id == user.id,
+            Task.due_date.isnot(None),
+            Task.due_date <= today,
+            Task.reminder_at.is_(None),
+            Task.status.notin_(["Completed", "Cancelled"]),
+        )
+        .order_by(Task.due_date.asc())
+        .limit(15)
+        .all()
+    )
+    for task in due_tasks:
+        is_overdue = task.due_date < today
+        add(
+            key=f"task-due-{task.id}",
+            item_id=task.id,
+            title=f"{'Overdue' if is_overdue else 'Due today'}: {task.title}",
+            remind_at=now_wall,
+            source="task",
+            related_type="task",
+            related_id=task.id,
+        )
     habits = (
         db.query(Habit)
         .filter(Habit.user_id == user.id, Habit.is_active.is_(True), Habit.reminder_at.isnot(None))
@@ -501,13 +525,12 @@ def due_reminders(user: User = Depends(get_current_user), db: Session = Depends(
         ]:
             if not value or value != today:
                 continue
-            # A milestone alerts the whole day it falls on.
-            when = datetime.combine(value, time.min)
+            # A milestone alerts through the whole day it falls on.
             add(
                 key=f"exam-{exam.id}-{label}",
                 item_id=exam.id,
                 title=f"{exam.name}: {label} today",
-                remind_at=when,
+                remind_at=now_wall,
                 source="exam",
                 related_type="exam",
                 related_id=exam.id,

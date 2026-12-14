@@ -24,19 +24,21 @@ export function PageHeader({
   icon?: string;
 }) {
   return (
-    <div className="mb-5 flex items-start justify-between gap-3">
-      <div className="flex items-start gap-3">
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 items-start gap-3">
         {icon && (
           <span className="mt-0.5 hidden h-10 w-10 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)] sm:flex">
             <Icon name={icon} size={20} />
           </span>
         )}
-        <div>
+        <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h1>
           {subtitle && <p className="muted mt-0.5 text-sm">{subtitle}</p>}
         </div>
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
+      )}
     </div>
   );
 }

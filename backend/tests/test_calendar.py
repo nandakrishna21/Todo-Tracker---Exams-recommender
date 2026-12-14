@@ -106,6 +106,25 @@ def test_due_uses_lead_time_and_covers_habits_events_exams(client):
     assert any(item["source"] == "exam" and item["related_id"] == exam["id"] for item in items)
 
 
+def test_due_alerts_tasks_without_reminder_when_deadline_reached(client):
+    register_user(client)
+    today = today_iso(client)
+    due = create_task(client, title="Submit form", due_date=today)
+    overdue = create_task(
+        client, title="Missed deadline", due_date=(datetime.fromisoformat(today) - timedelta(days=1)).date().isoformat()
+    )
+    items = client.get("/api/calendar/reminders/due").json()["items"]
+    by_key = {item["key"]: item for item in items}
+    assert f"task-due-{due['id']}" in by_key
+    assert by_key[f"task-due-{due['id']}"]["title"].startswith("Due today:")
+    assert f"task-due-{overdue['id']}" in by_key
+    assert by_key[f"task-due-{overdue['id']}"]["title"].startswith("Overdue:")
+
+    client.post(f"/api/tasks/{due['id']}/complete")
+    items = client.get("/api/calendar/reminders/due").json()["items"]
+    assert not any(item["key"] == f"task-due-{due['id']}" for item in items)
+
+
 def test_snooze_moves_reminder(client):
     from zoneinfo import ZoneInfo
 

@@ -60,7 +60,7 @@ export function ReviewPage() {
             items={[{ value: "week", label: "This week" }, { value: "month", label: "This month" }]}
             value={period}
             onChange={setPeriod}
-            className="w-[230px]"
+            className="w-full sm:w-[230px]"
           />
         }
       />
@@ -88,29 +88,29 @@ export function ReviewPage() {
         <section className="card p-4">
           <p className="section-title mb-3">Compared with last {period}</p>
           <div className="space-y-2 text-sm">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Tasks completed</span>
-              <span className="flex items-center gap-2 font-semibold">
+              <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 font-semibold">
                 {data.tasks.completed} <Delta current={data.tasks.completed} previous={data.previous.tasks_completed} />
               </span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Study time</span>
-              <span className="flex items-center gap-2 font-semibold">
+              <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 font-semibold">
                 {minutesToHm(data.study.minutes)} <Delta current={data.study.minutes} previous={data.previous.study_minutes} suffix="m" />
               </span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Habit consistency</span>
-              <span className="flex items-center gap-2 font-semibold">
+              <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 font-semibold">
                 {data.habit_percent}% <Delta current={data.habit_percent} previous={data.previous.habit_percent} suffix="%" />
               </span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Overdue tasks now</span>
               <span className="font-semibold text-rose-500">{data.tasks.overdue}</span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span>Interview follow-ups due</span>
               <span className="font-semibold text-amber-500">{data.career.followups_due}</span>
             </div>
@@ -138,7 +138,7 @@ export function ReviewPage() {
           <div className="space-y-3">
             {data.habits.map((habit) => (
               <div key={habit.id}>
-                <div className="mb-1 flex items-center justify-between text-xs">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
                   <span className="font-semibold">{habit.name}</span>
                   <span className="muted">
                     {habit.completed}/{habit.eligible} · {habit.percent}% · streak {habit.current_streak} (best {habit.longest_streak})
@@ -157,7 +157,7 @@ export function ReviewPage() {
           <div className="space-y-3">
             {data.goals.map((goal) => (
               <div key={goal.id}>
-                <div className="mb-1 flex items-center justify-between text-xs">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
                   <span className="font-semibold">{goal.title}</span>
                   <span className="muted">{goal.progress}%</span>
                 </div>

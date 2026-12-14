@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import {
   ConfirmDialog,
@@ -35,7 +35,15 @@ function dateLabel(value: string | null): string {
 export function TimelinePage() {
   const toast = useToast();
   const [filter, setFilter] = useState<Filter>("all");
-  const { data, loading, error, reload } = useApi<TimelineList>(`/timeline?status=${filter}`);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const { data, loading, error, reload } = useApi<TimelineList>(
+    `/timeline?status=${filter}${query ? `&q=${encodeURIComponent(query)}` : ""}`,
+  );
   const channelsState = useApi<{ items: TimelineChannel[] }>("/timeline/channels");
   const [refreshing, setRefreshing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -123,11 +131,12 @@ export function TimelinePage() {
             <button type="button" className="icon-btn h-9 w-9" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh timeline">
               {refreshing ? <Spinner size={16} /> : <Icon name="refresh" size={16} />}
             </button>
-            <button type="button" className="btn-secondary hidden sm:inline-flex" onClick={() => setFollowOpen(true)}>
-              <Icon name="plus" size={14} /> Follow channel
+            <button type="button" className="icon-btn h-9 w-9" onClick={() => setFollowOpen(true)} aria-label="Follow channel">
+              <Icon name="play" size={15} />
             </button>
             <button type="button" className="btn-primary" onClick={() => setAddOpen(true)}>
-              <Icon name="plus" size={14} /> Add update
+              <Icon name="plus" size={14} /> <span className="hidden sm:inline">Add update</span>
+              <span className="sm:hidden">Add</span>
             </button>
           </div>
         }
@@ -151,6 +160,24 @@ export function TimelinePage() {
         </div>
       )}
 
+      <div className="relative mb-3">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">
+          <Icon name="search" size={15} />
+        </span>
+        <input
+          className="input pl-9 pr-9"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search updates…"
+          aria-label="Search timeline"
+        />
+        {search && (
+          <button type="button" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)]" onClick={() => setSearch("")} aria-label="Clear search">
+            <Icon name="x" size={14} />
+          </button>
+        )}
+      </div>
+
       <Tabs
         items={[
           { value: "all", label: "All" },
@@ -169,16 +196,20 @@ export function TimelinePage() {
       ) : !data || data.items.length === 0 ? (
         <EmptyState
           icon="clock"
-          title={filter === "all" ? "Your timeline is empty" : "Nothing here yet"}
+          title={query ? "No matching updates" : filter === "all" ? "Your timeline is empty" : "Nothing here yet"}
           message={
-            channels.length
-              ? "Tap refresh to pull the latest videos from the channels you follow, or add an update yourself."
-              : "Follow a YouTube job-update channel or add a manual update to start your timeline."
+            query
+              ? `No updates match “${query}”. Try a different keyword.`
+              : channels.length
+                ? "Tap refresh to pull the latest videos from the channels you follow, or add an update yourself."
+                : "Follow a YouTube job-update channel or add a manual update to start your timeline."
           }
           action={
-            <button type="button" className="btn-primary" onClick={() => setFollowOpen(true)}>
-              <Icon name="plus" size={14} /> Follow a channel
-            </button>
+            !query && !channels.length ? (
+              <button type="button" className="btn-primary" onClick={() => setFollowOpen(true)}>
+                <Icon name="plus" size={14} /> Follow a channel
+              </button>
+            ) : undefined
           }
         />
       ) : (
