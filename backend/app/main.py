@@ -20,9 +20,11 @@ from .routers import (
     goals,
     habits,
     notes,
+    reviews,
     routines,
     settings as settings_router,
     tasks,
+    timeline,
 )
 
 app = FastAPI(
@@ -104,6 +106,8 @@ for router in [
     goals.router,
     notes.router,
     analytics.router,
+    reviews.router,
+    timeline.router,
     ai.router,
     settings_router.router,
 ]:

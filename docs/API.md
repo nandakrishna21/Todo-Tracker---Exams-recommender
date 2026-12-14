@@ -110,9 +110,29 @@ All other endpoints require authentication. Ownership is enforced server-side; u
 | GET / PUT | `/notes/journal` |
 | GET | `/notes/journal/history` |
 
-## Analytics
+## Analytics & reviews
 
-| GET | `/analytics?range=7\|30\|90` | Task completion series, study hours, subject performance, habit consistency, application activity, task distribution |
+| Method | Path |
+| --- | --- |
+| GET | `/analytics?range=7\|30\|90` — task completion series, study hours, subject performance, habit consistency, application activity, task distribution |
+| GET | `/reviews/week` (`?period` implicit) |
+| GET | `/reviews/month` |
+
+Reviews return period totals plus a comparison window: tasks (completed/created/overdue/rate), study (minutes/target/percent), per-habit consistency with streaks, career activity, active goals, highlights and a generated summary. Monthly windows cover the last 30 days.
+
+## Timeline
+
+| Method | Path |
+| --- | --- |
+| GET | `/timeline?status=all\|unread\|saved&q=&limit=&offset=` |
+| POST | `/timeline` (manual entry) |
+| PATCH / DELETE | `/timeline/{entry_id}` |
+| POST | `/timeline/{entry_id}/task` (convert to task) |
+| GET / POST | `/timeline/channels` |
+| PATCH / DELETE | `/timeline/channels/{channel_row_id}` |
+| POST | `/timeline/refresh?force=` |
+
+Follow YouTube job-update channels by URL, `@handle` or channel ID. Channels default to keyword filtering (job, vacancy, notification, result, admit card, syllabus, …) and can switch to every video. Refresh pulls each channel's RSS feed (`youtube.com/feeds/videos.xml`) and caches results for 30 minutes unless `force=true`; identical videos are never duplicated.
 
 ## AI
 
@@ -128,8 +148,11 @@ All other endpoints require authentication. Ownership is enforced server-side; u
 | POST | `/ai/actions/{action_id}/reject` |
 | POST | `/ai/briefing` |
 | POST | `/ai/weekly-review` |
+| POST | `/ai/agent/run` |
 
 AI mutations are persisted as `proposed` actions and only applied on `/confirm`.
+
+`/ai/agent/run` evaluates autonomous triggers — daily plan, exam countdowns, interview follow-ups, overdue tasks and habit check-ins — and proposes actions with `source: "agent"`. Proposals are deduplicated for 20 hours per trigger, so running it repeatedly is safe. Confirmations and rejections apply to agent proposals exactly like chat proposals.
 
 `/ai/chat` returns `{ conversation_id, reply, provider, actions, suggestions[] }`; `/ai/checkin` returns `{ message, suggestions[], provider }` without saving a conversation. Gemini requests retry once on 429/5xx and fall back to a lite model automatically.
 

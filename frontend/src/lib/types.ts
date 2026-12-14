@@ -459,6 +459,8 @@ export interface AIAction {
   payload: Record<string, unknown>;
   status: string;
   result: string;
+  source?: string;
+  trigger_key?: string | null;
   created_at?: string;
 }
 
@@ -489,3 +491,70 @@ export interface AIConversationDetail {
   messages: { id: number; role: string; content: string; created_at: string }[];
   actions: AIAction[];
 }
+
+export interface TimelineEntry {
+  id: number;
+  source: "youtube" | "manual";
+  title: string;
+  url: string;
+  summary: string;
+  published_at: string | null;
+  is_read: boolean;
+  is_saved: boolean;
+  tags: string[];
+  channel_id: number | null;
+  channel_name: string;
+  created_at?: string;
+}
+
+export interface TimelineList {
+  items: TimelineEntry[];
+  total: number;
+  unread: number;
+  saved: number;
+}
+
+export interface TimelineChannel {
+  id: number;
+  name: string;
+  channel_id: string;
+  handle: string;
+  filter_mode: "all" | "keywords";
+  keywords: string[];
+  is_active: boolean;
+  last_checked_at: string | null;
+  last_error: string;
+}
+
+export interface ReviewHabit {
+  id: number;
+  name: string;
+  completed: number;
+  eligible: number;
+  percent: number;
+  current_streak: number;
+  longest_streak: number;
+}
+
+export interface ReviewData {
+  period: "week" | "month";
+  start: string;
+  end: string;
+  tasks: { completed: number; created: number; overdue: number; completion_rate: number };
+  study: { minutes: number; target_minutes: number; percent: number };
+  habits: ReviewHabit[];
+  habit_percent: number;
+  career: { applications: number; interviews: number; followups_due: number };
+  goals: { id: number; title: string; progress: number }[];
+  previous: { tasks_completed: number; study_minutes: number; habit_percent: number };
+  highlights: string[];
+  summary: string;
+}
+
+export interface AgentRunResult {
+  proposed: AIAction[];
+  count: number;
+  skipped: number;
+}
+
+

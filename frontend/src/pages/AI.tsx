@@ -16,6 +16,7 @@ import type {
   AICheckin,
   AIConversation,
   AIConversationDetail,
+  AgentRunResult,
   AIStatus,
   ChatResponse,
 } from "../lib/types";
@@ -60,6 +61,7 @@ export function AIPage() {
   const [review, setReview] = useState("");
   const [insightBusy, setInsightBusy] = useState<"briefing" | "review" | null>(null);
   const [actionBusy, setActionBusy] = useState<number | null>(null);
+  const [agentBusy, setAgentBusy] = useState(false);
   const [checkin, setCheckin] = useState<AICheckin | null>(null);
   const [checkinBusy, setCheckinBusy] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -191,6 +193,22 @@ export function AIPage() {
       toast.error(err instanceof Error ? err.message : "Could not update action");
     } finally {
       setActionBusy(null);
+    }
+  };
+
+  const runAgent = async () => {
+    setAgentBusy(true);
+    try {
+      const result = await api.post<AgentRunResult>("/ai/agent/run", {});
+      if (result.count > 0) toast.success(`${result.count} proposal(s) ready for your review`);
+      else if (result.skipped > 0) toast.info("Already checked recently — nothing new right now");
+      else toast.info("Nothing needs your attention right now");
+      actionsState.reload();
+      statusState.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not run the agent");
+    } finally {
+      setAgentBusy(false);
     }
   };
 
@@ -348,6 +366,23 @@ export function AIPage() {
           )}
         </div>
       )}
+
+      <div className="card mb-3 p-3.5">
+        <div className="flex flex-wrap items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">
+            <Icon name="shield" size={16} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Autonomous agent</p>
+            <p className="muted mt-0.5 text-xs">
+              Vani watches overdue tasks, exam countdowns, interview follow-ups and habit check-ins, then proposes actions for your approval. Nothing changes until you confirm.
+            </p>
+          </div>
+          <button type="button" className="btn-secondary text-xs" disabled={agentBusy} onClick={() => void runAgent()}>
+            {agentBusy ? <Spinner size={13} /> : <Icon name="refresh" size={13} />} Run agent check
+          </button>
+        </div>
+      </div>
 
       {actions.length > 0 && (
         <div className="card mb-3 border-amber-300/50 p-3.5">

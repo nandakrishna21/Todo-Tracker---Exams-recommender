@@ -21,7 +21,9 @@ const mainNav = [
   { to: "/calendar", label: "Calendar", icon: "calendar" },
   { to: "/goals", label: "Goals", icon: "goals" },
   { to: "/notes", label: "Notes", icon: "notes" },
+  { to: "/timeline", label: "Timeline", icon: "clock" },
   { to: "/analytics", label: "Analytics", icon: "analytics" },
+  { to: "/review", label: "Review", icon: "book" },
   { to: "/ai", label: "AI Coach", icon: "ai" },
   { to: "/settings", label: "Settings", icon: "settings" },
 ];
@@ -46,7 +48,9 @@ const titles: Record<string, string> = {
   "/calendar": "Calendar",
   "/goals": "Goals",
   "/notes": "Notes",
+  "/timeline": "Timeline",
   "/analytics": "Analytics",
+  "/review": "Review",
   "/ai": "AI Coach",
   "/settings": "Settings",
 };

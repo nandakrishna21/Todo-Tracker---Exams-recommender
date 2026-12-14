@@ -580,3 +580,54 @@ class AIActionLog(Base, TimestampMixin):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(20), default="proposed")
     result: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(20), default="chat")
+    trigger_key: Mapped[Optional[str]] = mapped_column(String(120), index=True)
+
+
+class TimelineChannel(Base, TimestampMixin):
+    __tablename__ = "timeline_channels"
+    __table_args__ = (
+        UniqueConstraint("user_id", "channel_id", name="uq_timeline_channel_user"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160), default="")
+    channel_id: Mapped[str] = mapped_column(String(64), index=True)
+    handle: Mapped[str] = mapped_column(String(160), default="")
+    filter_mode: Mapped[str] = mapped_column(String(12), default="keywords")
+    keywords: Mapped[list] = mapped_column(JSON, default=list)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str] = mapped_column(Text, default="")
+
+    entries: Mapped[list["TimelineEntry"]] = relationship(
+        back_populates="channel",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class TimelineEntry(Base, TimestampMixin):
+    __tablename__ = "timeline_entries"
+    __table_args__ = (
+        Index("ix_timeline_user_published", "user_id", "published_at"),
+        Index("ix_timeline_user_source", "user_id", "source"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    channel_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("timeline_channels.id", ondelete="CASCADE")
+    )
+    source: Mapped[str] = mapped_column(String(12), default="manual")
+    external_id: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    url: Mapped[str] = mapped_column(String(600), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_saved: Mapped[bool] = mapped_column(Boolean, default=False)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+
+    channel: Mapped[Optional["TimelineChannel"]] = relationship(back_populates="entries")

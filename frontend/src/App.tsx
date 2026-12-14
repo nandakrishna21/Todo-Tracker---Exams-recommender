@@ -14,8 +14,10 @@ import { HabitsPage } from "./pages/Habits";
 import { HomePage } from "./pages/Home";
 import { LoginPage } from "./pages/Login";
 import { NotesPage } from "./pages/Notes";
+import { ReviewPage } from "./pages/Review";
 import { SettingsPage } from "./pages/Settings";
 import { TasksPage } from "./pages/Tasks";
+import { TimelinePage } from "./pages/Timeline";
 
 function Splash() {
   return (
@@ -60,6 +62,8 @@ export function App() {
         <Route path="goals" element={<GoalsPage />} />
         <Route path="notes" element={<NotesPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="review" element={<ReviewPage />} />
+        <Route path="timeline" element={<TimelinePage />} />
         <Route path="ai" element={<AIPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

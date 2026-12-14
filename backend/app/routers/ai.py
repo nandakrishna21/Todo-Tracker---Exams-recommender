@@ -8,6 +8,7 @@ from ..deps import get_current_user, owned_or_404
 from ..models import AIActionLog, AIConversation, AIMessage, User, UserPreference
 from ..schemas import ChatIn
 from ..services import ai as ai_service
+from ..services import agent as agent_service
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -29,6 +30,8 @@ def _action_dict(log: AIActionLog) -> dict:
         "payload": log.payload,
         "status": log.status,
         "result": log.result,
+        "source": log.source,
+        "trigger_key": log.trigger_key,
         "created_at": log.created_at,
     }
 
@@ -200,6 +203,11 @@ def reject_action(
     action.result = "Rejected by user"
     db.commit()
     return {"ok": True, "action": _action_dict(action)}
+
+
+@router.post("/agent/run")
+def agent_run(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return agent_service.run(db, user)
 
 
 @router.post("/briefing")

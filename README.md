@@ -14,12 +14,14 @@ LifeOS is a **mobile-first installable PWA** backed by a **FastAPI + SQLAlchemy 
 | Tasks | Full CRUD, subtasks, priorities, categories, recurrence, reminders, views (Today/Upcoming/Overdue/Done/All), search/filter, complete/reopen/postpone/duplicate, reorder, bulk update, task history |
 | Exams | SSC CGL and other exams, syllabus subjects/topics, topic status/progress/revision, study timer sessions, mock tests with subject scores, exam analytics |
 | Career | Job applications with 10 statuses, follow-up dates, career summary stats, interview tracker with rounds/notes/prep |
-| Habits | Custom habits, daily/weekly targets, completed/skipped/missed logs, streaks, weekly rhythm; routines with time-slotted activities and today's timeline |
-| Calendar | Unified agenda/month view combining tasks, exams, interviews, study sessions, reminders, custom events; reminders with due polling |
+| Habits | Custom habits, daily/weekly targets, completed/skipped/missed logs, streaks, pause windows, 12-month history heatmap; routines with time-slotted activities and today's timeline |
+| Calendar | Unified agenda/month view combining tasks, exams, interviews, study sessions, reminders, custom events; reminders with due polling, lead time and snooze |
+| Timeline | Follow YouTube job-update channels (keyword filtered) plus manual updates; read/save, convert to tasks |
 | Goals | Categories, milestones, progress from completed milestones, statuses |
 | Notes | Markdown notes with pin/search/categories/tags/links + private daily journal |
 | Analytics | Real task completion, study hours, subject performance, habit trends, application activity, task distribution charts |
-| AI Coach | Gemini / OpenRouter / local Ollama (optional) with a deterministic offline fallback; every mutating action is proposed and only executes after explicit confirmation |
+| Review | Weekly/monthly reviews with target tracking, period-over-period comparison, per-habit consistency and highlights |
+| AI Coach | Gemini / OpenRouter / local Ollama (optional) with a deterministic offline fallback; every mutating action is proposed and only executes after explicit confirmation; autonomous agent proposes plans, exam revision notes, follow-ups and reschedules |
 | Settings | Profile, theme, study targets, notification prefs, AI provider, data export, password change, account deletion |
 | PWA | Manifest, icons, service worker shell cache, offline queue with sync status, install prompt |
 

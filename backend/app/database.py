@@ -59,9 +59,21 @@ def _ensure_schema() -> None:
     from sqlalchemy import inspect, text
 
     inspector = inspect(engine)
-    if "habits" not in inspector.get_table_names():
-        return
-    columns = {column["name"] for column in inspector.get_columns("habits")}
-    if "paused_until" not in columns:
+    tables = set(inspector.get_table_names())
+    statements: list[str] = []
+    if "habits" in tables:
+        columns = {column["name"] for column in inspector.get_columns("habits")}
+        if "paused_until" not in columns:
+            statements.append("ALTER TABLE habits ADD COLUMN paused_until DATE")
+    if "ai_action_logs" in tables:
+        columns = {column["name"] for column in inspector.get_columns("ai_action_logs")}
+        if "source" not in columns:
+            statements.append(
+                "ALTER TABLE ai_action_logs ADD COLUMN source VARCHAR(20) DEFAULT 'chat'"
+            )
+        if "trigger_key" not in columns:
+            statements.append("ALTER TABLE ai_action_logs ADD COLUMN trigger_key VARCHAR(120)")
+    if statements:
         with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE habits ADD COLUMN paused_until DATE"))
+            for statement in statements:
+                connection.execute(text(statement))

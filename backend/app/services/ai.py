@@ -42,6 +42,7 @@ MUTATING_ACTIONS = {
     "create_goal",
     "create_job_application",
     "create_interview",
+    "postpone_task",
 }
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -614,6 +615,7 @@ def validate_action(action: dict) -> Optional[dict]:
         "create_goal": "title",
         "create_job_application": "company",
         "create_interview": "company",
+        "postpone_task": "task_id",
     }[action_type]
     if not str(payload.get(required, "")).strip():
         return None
@@ -792,6 +794,17 @@ def execute_action(db: Session, user: User, action_type: str, payload: dict) -> 
         )
         db.add(interview)
         return f"Interview scheduled: {interview.company} on {interview_date}"
+
+    if action_type == "postpone_task":
+        task = db.get(Task, int(payload.get("task_id") or 0))
+        if not task or task.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if task.status in ("Completed", "Cancelled"):
+            raise HTTPException(status_code=409, detail="Task is already closed")
+        days = max(1, min(30, int(payload.get("days") or 1)))
+        base = task.due_date if task.due_date and task.due_date >= today else today
+        task.due_date = base + timedelta(days=days)
+        return f"Task rescheduled: {task.title} → {task.due_date}"
 
     raise HTTPException(status_code=422, detail="Unsupported action")
 

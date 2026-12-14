@@ -1,0 +1,397 @@
+import { useState } from "react";
+import { Icon } from "../components/Icon";
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Field,
+  LoadingList,
+  Modal,
+  PageHeader,
+  Spinner,
+  Tabs,
+} from "../components/ui";
+import { useToast } from "../context/ToastContext";
+import { api } from "../lib/api";
+import type { TimelineChannel, TimelineEntry, TimelineList } from "../lib/types";
+import { useApi } from "../lib/useApi";
+import { cn, formatShortDate, todayISO } from "../lib/utils";
+
+type Filter = "all" | "unread" | "saved";
+
+function dateLabel(value: string | null): string {
+  if (!value) return "Undated";
+  const day = value.slice(0, 10);
+  const today = todayISO();
+  if (day === today) return "Today";
+  const yesterday = new Date(`${today}T12:00:00`);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const pad = String(yesterday.getMonth() + 1).padStart(2, "0");
+  const yesterdayKey = `${yesterday.getFullYear()}-${pad}-${String(yesterday.getDate()).padStart(2, "0")}`;
+  if (day === yesterdayKey) return "Yesterday";
+  return formatShortDate(day);
+}
+
+export function TimelinePage() {
+  const toast = useToast();
+  const [filter, setFilter] = useState<Filter>("all");
+  const { data, loading, error, reload } = useApi<TimelineList>(`/timeline?status=${filter}`);
+  const channelsState = useApi<{ items: TimelineChannel[] }>("/timeline/channels");
+  const [refreshing, setRefreshing] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [followOpen, setFollowOpen] = useState(false);
+  const [deleting, setDeleting] = useState<TimelineEntry | null>(null);
+
+  const channels = channelsState.data?.items ?? [];
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const result = await api.post<{ added: number }>("/timeline/refresh", {});
+      const failures = (result as unknown as { channels?: { name: string; error?: string }[] }).channels?.filter(
+        (channel) => channel.error,
+      );
+      if (result.added > 0) toast.success(`Added ${result.added} new update(s)`);
+      else if (!failures?.length) toast.info("You are all caught up");
+      if (failures?.length) toast.error(failures[0].error || "Some channels could not refresh");
+      reload();
+      channelsState.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not refresh timeline");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const updateEntry = async (entry: TimelineEntry, patch: Record<string, unknown>) => {
+    try {
+      await api.patch(`/timeline/${entry.id}`, patch);
+      reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update update");
+    }
+  };
+
+  const convertToTask = async (entry: TimelineEntry) => {
+    try {
+      await api.post(`/timeline/${entry.id}/task`, { priority: "High" });
+      toast.success("Added to your tasks");
+      reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create task");
+    }
+  };
+
+  const removeEntry = async () => {
+    if (!deleting) return;
+    try {
+      await api.delete(`/timeline/${deleting.id}`);
+      toast.success("Removed from timeline");
+      setDeleting(null);
+      reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove update");
+    }
+  };
+
+  const unfollow = async (channel: TimelineChannel) => {
+    try {
+      await api.delete(`/timeline/channels/${channel.id}`);
+      toast.success(`Unfollowed ${channel.name}`);
+      channelsState.reload();
+      reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not unfollow channel");
+    }
+  };
+
+  const groups: { label: string; items: TimelineEntry[] }[] = [];
+  for (const entry of data?.items ?? []) {
+    const label = dateLabel(entry.published_at);
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.items.push(entry);
+    else groups.push({ label, items: [entry] });
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Timeline"
+        subtitle="Job updates and announcements in one feed"
+        actions={
+          <div className="flex items-center gap-2">
+            <button type="button" className="icon-btn h-9 w-9" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh timeline">
+              {refreshing ? <Spinner size={16} /> : <Icon name="refresh" size={16} />}
+            </button>
+            <button type="button" className="btn-secondary hidden sm:inline-flex" onClick={() => setFollowOpen(true)}>
+              <Icon name="plus" size={14} /> Follow channel
+            </button>
+            <button type="button" className="btn-primary" onClick={() => setAddOpen(true)}>
+              <Icon name="plus" size={14} /> Add update
+            </button>
+          </div>
+        }
+      />
+
+      {channels.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="muted text-[11px] font-semibold uppercase">Following</span>
+          {channels.map((channel) => (
+            <span key={channel.id} className="chip flex items-center gap-1.5">
+              <span className={cn("h-1.5 w-1.5 rounded-full", channel.is_active ? "bg-emerald-500" : "bg-[var(--muted)]")} />
+              {channel.name}
+              <button type="button" className="text-[var(--muted)] hover:text-rose-500" onClick={() => void unfollow(channel)} aria-label={`Unfollow ${channel.name}`}>
+                <Icon name="x" size={11} />
+              </button>
+            </span>
+          ))}
+          <button type="button" className="chip text-[var(--primary)]" onClick={() => setFollowOpen(true)}>
+            <Icon name="plus" size={11} /> Add channel
+          </button>
+        </div>
+      )}
+
+      <Tabs
+        items={[
+          { value: "all", label: "All" },
+          { value: "unread", label: `Unread${data ? ` (${data.unread})` : ""}` },
+          { value: "saved", label: `Saved${data ? ` (${data.saved})` : ""}` },
+        ]}
+        value={filter}
+        onChange={setFilter}
+        className="mb-4 w-full sm:w-[340px]"
+      />
+
+      {loading && !data ? (
+        <LoadingList rows={5} />
+      ) : error && !data ? (
+        <ErrorState message={error} onRetry={reload} />
+      ) : !data || data.items.length === 0 ? (
+        <EmptyState
+          icon="clock"
+          title={filter === "all" ? "Your timeline is empty" : "Nothing here yet"}
+          message={
+            channels.length
+              ? "Tap refresh to pull the latest videos from the channels you follow, or add an update yourself."
+              : "Follow a YouTube job-update channel or add a manual update to start your timeline."
+          }
+          action={
+            <button type="button" className="btn-primary" onClick={() => setFollowOpen(true)}>
+              <Icon name="plus" size={14} /> Follow a channel
+            </button>
+          }
+        />
+      ) : (
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <section key={group.label}>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">{group.label}</p>
+              <ul className="space-y-2">
+                {group.items.map((entry) => (
+                  <li key={entry.id} className={cn("card p-3.5", !entry.is_read && "border-[var(--primary)]/40")}>
+                    <div className="flex items-start gap-3">
+                      <span className={cn("mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full", entry.source === "youtube" ? "bg-rose-500/10 text-rose-500" : "bg-[var(--primary)]/10 text-[var(--primary)]")}>
+                        <Icon name={entry.source === "youtube" ? "play" : "notes"} size={14} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className={cn("text-sm font-semibold leading-snug", entry.is_read && "text-[var(--muted)]")}>{entry.title}</p>
+                          {entry.url && (
+                            <a href={entry.url} target="_blank" rel="noreferrer" className="icon-btn h-7 w-7 shrink-0" aria-label="Open link">
+                              <Icon name="external" size={13} />
+                            </a>
+                          )}
+                        </div>
+                        {entry.summary && <p className="muted mt-1 line-clamp-2 text-xs">{entry.summary}</p>}
+                        <p className="muted mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-medium">
+                          {entry.channel_name && <span>{entry.channel_name}</span>}
+                          <span>{dateLabel(entry.published_at)}</span>
+                          {entry.tags.map((tag) => (
+                            <span key={tag} className="chip px-1.5 py-0 text-[10px]">#{tag}</span>
+                          ))}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          <button type="button" className="chip" onClick={() => void updateEntry(entry, { is_saved: !entry.is_saved })}>
+                            <Icon name="pin" size={11} /> {entry.is_saved ? "Saved" : "Save"}
+                          </button>
+                          <button type="button" className="chip" onClick={() => void updateEntry(entry, { is_read: !entry.is_read })}>
+                            <Icon name="check" size={11} /> {entry.is_read ? "Unread" : "Read"}
+                          </button>
+                          <button type="button" className="chip" onClick={() => void convertToTask(entry)}>
+                            <Icon name="plus" size={11} /> Add task
+                          </button>
+                          <button type="button" className="chip text-rose-500" onClick={() => setDeleting(entry)}>
+                            <Icon name="trash" size={11} /> Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {addOpen && (
+        <AddUpdateModal
+          onClose={() => setAddOpen(false)}
+          onSaved={() => {
+            setAddOpen(false);
+            reload();
+          }}
+        />
+      )}
+      {followOpen && (
+        <FollowChannelModal
+          onClose={() => setFollowOpen(false)}
+          onSaved={() => {
+            setFollowOpen(false);
+            channelsState.reload();
+            void refresh();
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="Remove update?"
+        message={`"${deleting?.title ?? ""}" will be removed from your timeline.`}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => void removeEntry()}
+      />
+    </div>
+  );
+}
+
+function AddUpdateModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState("");
+  const [summary, setSummary] = useState("");
+  const [publishedAt, setPublishedAt] = useState(todayISO());
+  const [tags, setTags] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (!title.trim()) return;
+    setSaving(true);
+    try {
+      await api.post("/timeline", {
+        title: title.trim(),
+        url: url.trim(),
+        summary: summary.trim(),
+        published_at: publishedAt || null,
+        tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+      });
+      toast.success("Update added");
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not add update");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Add timeline update"
+      subtitle="Paste an announcement, link or note you want to remember."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-primary" disabled={saving || !title.trim()} onClick={() => void submit()}>
+            {saving ? <Spinner size={14} /> : <Icon name="check" size={14} />} Add update
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="Title">
+          <input className="input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="SSC CGL notification released" />
+        </Field>
+        <Field label="Link (optional)">
+          <input className="input" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://..." />
+        </Field>
+        <Field label="Note (optional)">
+          <textarea className="input min-h-[80px]" value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="Application window, last date, key details..." />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Date">
+            <input type="date" className="input" value={publishedAt} onChange={(event) => setPublishedAt(event.target.value)} />
+          </Field>
+          <Field label="Tags">
+            <input className="input" value={tags} onChange={(event) => setTags(event.target.value)} placeholder="ssc, notification" />
+          </Field>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function FollowChannelModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [channel, setChannel] = useState("");
+  const [name, setName] = useState("");
+  const [filterMode, setFilterMode] = useState<"keywords" | "all">("keywords");
+  const [keywords, setKeywords] = useState("job, vacancy, notification, result, admit card, syllabus, recruitment, exam");
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (!channel.trim()) return;
+    setSaving(true);
+    try {
+      await api.post("/timeline/channels", {
+        channel: channel.trim(),
+        name: name.trim(),
+        filter_mode: filterMode,
+        keywords: keywords.split(",").map((keyword) => keyword.trim()).filter(Boolean),
+      });
+      toast.success("Channel followed");
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not follow channel");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Follow a YouTube channel"
+      subtitle="Paste a channel link or @handle. New matching videos appear in your timeline."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-primary" disabled={saving || !channel.trim()} onClick={() => void submit()}>
+            {saving ? <Spinner size={14} /> : <Icon name="plus" size={14} />} Follow
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field label="Channel URL or @handle">
+          <input className="input" value={channel} onChange={(event) => setChannel(event.target.value)} placeholder="https://youtube.com/@channel or @handle" />
+        </Field>
+        <Field label="Display name (optional)">
+          <input className="input" value={name} onChange={(event) => setName(event.target.value)} placeholder="SSC Job Updates" />
+        </Field>
+        <Field label="Which videos should appear?">
+          <select className="input" value={filterMode} onChange={(event) => setFilterMode(event.target.value as "keywords" | "all")}>
+            <option value="keywords">Only matching keywords</option>
+            <option value="all">Every new video</option>
+          </select>
+        </Field>
+        {filterMode === "keywords" && (
+          <Field label="Keywords" hint="Comma separated. Matching is case-insensitive on video titles.">
+            <textarea className="input min-h-[70px]" value={keywords} onChange={(event) => setKeywords(event.target.value)} />
+          </Field>
+        )}
+      </div>
+    </Modal>
+  );
+}
