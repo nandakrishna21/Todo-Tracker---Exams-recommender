@@ -43,6 +43,7 @@ All other endpoints require authentication. Ownership is enforced server-side; u
 | --- | --- |
 | GET / POST | `/habits` |
 | PATCH / DELETE | `/habits/{habit_id}` |
+| GET | `/habits/{habit_id}/history?days=365` (long-term logs, pause info; past daily gaps auto-marked missed for the last 60 days) |
 | POST | `/habits/{habit_id}/logs` |
 | GET / POST | `/routines` |
 | GET | `/routines/today` |
@@ -60,6 +61,7 @@ All other endpoints require authentication. Ownership is enforced server-side; u
 | PATCH / DELETE | `/calendar/reminders/{reminder_id}` |
 | GET | `/calendar/reminders/due` |
 | POST | `/calendar/reminders/{reminder_id}/done` |
+| POST | `/calendar/reminders/snooze` (`{source, id, minutes}`) |
 
 ## Exams
 

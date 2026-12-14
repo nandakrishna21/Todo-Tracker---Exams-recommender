@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Icon } from "../components/Icon";
+import { HabitHeatmap } from "../components/HabitHeatmap";
 import {
   ConfirmDialog,
   EmptyState,
@@ -16,7 +17,7 @@ import {
 } from "../components/ui";
 import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
-import type { Habit, HabitList, Routine, TodayRoutine } from "../lib/types";
+import type { Habit, HabitHistory, HabitList, Routine, TodayRoutine } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { addDays, cn, formatTime12, todayISO, weekdayName } from "../lib/utils";
 
@@ -165,6 +166,7 @@ function HabitCard({
   onEdit,
   onDelete,
   onLog,
+  onHistory,
   busy,
 }: {
   habit: Habit;
@@ -172,6 +174,7 @@ function HabitCard({
   onEdit: () => void;
   onDelete: () => void;
   onLog: (status: string) => void;
+  onHistory: () => void;
   busy: string | null;
 }) {
   const logMap = new Map(habit.logs.map((log) => [log.date, log.status]));
@@ -195,11 +198,13 @@ function HabitCard({
             )}
           </div>
           <p className="muted text-[11px]">
+            {habit.stats.paused ? "Paused · " : ""}
             {habit.category} · {habit.frequency === "daily" ? "Every day" : `${habit.target_per_week}× / week`}
             {habit.preferred_time ? ` · ${formatTime12(habit.preferred_time.slice(0, 5))}` : ""}
           </p>
         </div>
         <div className="flex shrink-0 gap-1">
+          <button type="button" className="icon-btn h-8 w-8" onClick={onHistory} aria-label="View habit history"><Icon name="calendar" size={14} /></button>
           <button type="button" className="icon-btn h-8 w-8" onClick={onEdit} aria-label="Edit habit"><Icon name="edit" size={14} /></button>
           <button type="button" className="icon-btn h-8 w-8 hover:text-rose-500" onClick={onDelete} aria-label="Delete habit"><Icon name="trash" size={14} /></button>
         </div>
@@ -244,6 +249,132 @@ function HabitCard({
         <span className="muted shrink-0 text-[10px]">{habit.stats.weekly_completed}/{habit.target_per_week} this week</span>
       </div>
     </div>
+  );
+}
+
+function HabitHistoryModal({
+  habit,
+  onClose,
+  onChanged,
+}: {
+  habit: Habit;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [data, setData] = useState<HabitHistory | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [pauseUntil, setPauseUntil] = useState("");
+  const [savingPause, setSavingPause] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api.get<HabitHistory>(`/habits/${habit.id}/history?days=364`);
+      setData(result);
+      setPauseUntil(result.paused_until || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load history");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [habit.id]);
+
+  const statuses: Record<string, string> = {};
+  for (const log of data?.logs ?? []) statuses[log.date] = log.status;
+
+  const nextStatus = (current: string | undefined) =>
+    current === "completed" ? "skipped" : current === "skipped" ? "missed" : "completed";
+
+  const toggleDay = async (date: string) => {
+    const status = nextStatus(statuses[date]);
+    try {
+      await api.post(`/habits/${habit.id}/logs`, { date, status });
+      toast.success(`${date} → ${status}`);
+      await load();
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update day");
+    }
+  };
+
+  const savePause = async (value: string | null) => {
+    setSavingPause(true);
+    try {
+      await api.patch(`/habits/${habit.id}`, { paused_until: value || null });
+      toast.success(value ? "Habit paused" : "Habit resumed");
+      setPauseUntil(value || "");
+      await load();
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update pause");
+    } finally {
+      setSavingPause(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} wide title={`${habit.name} · History`} footer={<button type="button" className="btn-secondary" onClick={onClose}>Close</button>}>
+      {loading && !data ? (
+        <LoadingList rows={3} />
+      ) : error && !data ? (
+        <ErrorState message={error} onRetry={() => void load()} />
+      ) : data ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-[var(--card-soft)] p-2.5 text-center">
+              <p className="text-lg font-bold text-amber-500">{data.stats.current_streak}</p>
+              <p className="muted text-[10px] font-semibold uppercase">Current streak</p>
+            </div>
+            <div className="rounded-xl bg-[var(--card-soft)] p-2.5 text-center">
+              <p className="text-lg font-bold">{data.stats.longest_streak}</p>
+              <p className="muted text-[10px] font-semibold uppercase">Longest</p>
+            </div>
+            <div className="rounded-xl bg-[var(--card-soft)] p-2.5 text-center">
+              <p className="text-lg font-bold text-emerald-500">{data.stats.completion_percent_30d}%</p>
+              <p className="muted text-[10px] font-semibold uppercase">Last 30 days</p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[var(--border)] p-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Pause until" className="flex-1">
+                <input type="date" className="input" value={pauseUntil} onChange={(event) => setPauseUntil(event.target.value)} />
+              </Field>
+              <button type="button" className="btn-secondary" disabled={savingPause || !pauseUntil} onClick={() => void savePause(pauseUntil)}>
+                {savingPause ? <Spinner size={14} /> : null} Save pause
+              </button>
+              {data.paused_until && (
+                <button type="button" className="btn-ghost text-xs" disabled={savingPause} onClick={() => void savePause(null)}>
+                  Resume now
+                </button>
+              )}
+            </div>
+            <p className="muted mt-1.5 text-[11px]">
+              Paused days are not marked missed and do not break your streak.
+            </p>
+          </div>
+
+          <div>
+            <p className="mb-2 text-sm font-semibold">Last 12 months</p>
+            <HabitHeatmap
+              start={data.start}
+              end={data.end}
+              today={data.today}
+              statuses={statuses}
+              onSelect={(date) => void toggleDay(date)}
+            />
+          </div>
+        </div>
+      ) : null}
+    </Modal>
   );
 }
 
@@ -388,6 +519,7 @@ export function HabitsPage() {
   const [habitForm, setHabitForm] = useState<Habit | "new" | null>(null);
   const [routineForm, setRoutineForm] = useState<Routine | "new" | null>(null);
   const [deletingHabit, setDeletingHabit] = useState<Habit | null>(null);
+  const [historyHabit, setHistoryHabit] = useState<Habit | null>(null);
   const [deletingRoutine, setDeletingRoutine] = useState<Routine | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -527,6 +659,7 @@ export function HabitsPage() {
                   busy={busy}
                   onEdit={() => setHabitForm(habit)}
                   onDelete={() => setDeletingHabit(habit)}
+                  onHistory={() => setHistoryHabit(habit)}
                   onLog={(status) => void logHabit(habit, status)}
                 />
               ))}
@@ -603,6 +736,13 @@ export function HabitsPage() {
       )}
 
       {habitForm && <HabitForm habit={habitForm} onClose={() => setHabitForm(null)} onSaved={reloadHabits} />}
+      {historyHabit && (
+        <HabitHistoryModal
+          habit={historyHabit}
+          onClose={() => setHistoryHabit(null)}
+          onChanged={reloadHabits}
+        />
+      )}
       {routineForm && <RoutineForm routine={routineForm} onClose={() => setRoutineForm(null)} onSaved={reloadRoutines} />}
 
       <ConfirmDialog open={Boolean(deletingHabit)} title="Delete habit?" message={`"${deletingHabit?.name ?? ""}" and its history will be removed.`} onClose={() => setDeletingHabit(null)} onConfirm={() => void removeHabit()} />

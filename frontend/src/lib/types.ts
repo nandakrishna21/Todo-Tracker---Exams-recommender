@@ -79,6 +79,7 @@ export interface HabitStats {
   weekly_completed: number;
   weekly_percent: number;
   today_status: string | null;
+  paused?: boolean;
 }
 
 export interface Habit {
@@ -93,8 +94,25 @@ export interface Habit {
   reminder_at: string | null;
   start_date: string;
   is_active: boolean;
+  paused_until?: string | null;
   logs: HabitLog[];
   stats: HabitStats;
+}
+
+export interface HabitHistoryLog {
+  date: string;
+  status: string;
+}
+
+export interface HabitHistory {
+  habit_id: number;
+  name: string;
+  today: string;
+  start: string;
+  end: string;
+  paused_until: string | null;
+  stats: HabitStats;
+  logs: HabitHistoryLog[];
 }
 
 export interface HabitList {
@@ -289,7 +307,9 @@ export interface CalendarItem {
 
 export interface Reminder {
   id: number;
+  key?: string;
   title: string;
+  subtitle?: string;
   remind_at: string;
   is_done: boolean;
   related_type: string;

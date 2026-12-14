@@ -7,7 +7,7 @@ import { api } from "../lib/api";
 import { flushQueue, queueLength } from "../lib/offline";
 import type { Reminder } from "../lib/types";
 import { useInstallPrompt } from "../lib/useInstallPrompt";
-import { cn, initials } from "../lib/utils";
+import { cn, initials, todayISO } from "../lib/utils";
 import { Icon, Logo } from "./Icon";
 import { InstallBanner } from "./InstallBanner";
 import { SheetHeader } from "./ui";
@@ -54,6 +54,7 @@ const titles: Record<string, string> = {
 function ReminderWatcher() {
   const { preferences } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!preferences?.notifications_enabled) return;
@@ -74,7 +75,7 @@ function ReminderWatcher() {
         const data = await api.get<{ items: Reminder[] }>("/calendar/reminders/due", false);
         if (cancelled) return;
         const seen = readSeen();
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayISO();
         for (const key of Object.keys(seen)) {
           if (seen[key] !== today) delete seen[key];
         }
@@ -82,7 +83,7 @@ function ReminderWatcher() {
         for (const item of data.items) {
           const when = new Date(item.remind_at).getTime();
           if (Number.isNaN(when) || when < now - 2 * 60 * 60 * 1000) continue;
-          const key = `${item.source || "reminder"}-${item.id}`;
+          const key = item.key || `${item.source || "reminder"}-${item.id}`;
           if (seen[key]) continue;
           seen[key] = today;
           toast.info(item.title);
@@ -93,7 +94,15 @@ function ReminderWatcher() {
           ) {
             try {
               const notification = new Notification("LifeOS reminder", { body: item.title, tag: key });
-              notification.onclick = () => window.focus();
+              notification.onclick = () => {
+                window.focus();
+                if (item.source === "task") navigate("/tasks");
+                else if (item.source === "habit") navigate("/habits");
+                else if (item.source === "exam" && item.related_id) navigate(`/exams/${item.related_id}`);
+                else if (item.source === "interview") navigate("/career");
+                else navigate("/calendar");
+                notification.close();
+              };
             } catch {
               /* notifications can fail silently */
             }
@@ -115,7 +124,7 @@ function ReminderWatcher() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [preferences, toast]);
+  }, [preferences, toast, navigate]);
 
   return null;
 }

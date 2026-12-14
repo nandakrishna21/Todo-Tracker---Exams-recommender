@@ -193,6 +193,7 @@ class HabitCreate(BaseModel):
     reminder_at: Optional[datetime] = None
     start_date: Optional[date] = None
     is_active: bool = True
+    paused_until: Optional[date] = None
 
 
 class HabitUpdate(BaseModel):
@@ -206,6 +207,7 @@ class HabitUpdate(BaseModel):
     reminder_at: Optional[datetime] = None
     start_date: Optional[date] = None
     is_active: Optional[bool] = None
+    paused_until: Optional[date] = None
 
 
 class HabitLogIn(BaseModel):
@@ -233,6 +235,7 @@ class HabitOut(ORMModel):
     reminder_at: Optional[datetime]
     start_date: date
     is_active: bool
+    paused_until: Optional[date] = None
 
 
 # ------------------------------------------------------------------- routines

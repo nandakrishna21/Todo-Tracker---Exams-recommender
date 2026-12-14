@@ -47,3 +47,21 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _ensure_schema()
+
+
+def _ensure_schema() -> None:
+    """Add columns introduced after a database was first created.
+
+    create_all() never alters existing tables, and production may run on a
+    long-lived Postgres instance, so apply tiny idempotent migrations here.
+    """
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "habits" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("habits")}
+    if "paused_until" not in columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE habits ADD COLUMN paused_until DATE"))

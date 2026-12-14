@@ -160,6 +160,7 @@ class Habit(Base, TimestampMixin):
     reminder_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     start_date: Mapped[date] = mapped_column(Date, default=date.today)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    paused_until: Mapped[Optional[date]] = mapped_column(Date)
 
     logs: Mapped[list["HabitLog"]] = relationship(
         back_populates="habit", cascade="all, delete-orphan", passive_deletes=True

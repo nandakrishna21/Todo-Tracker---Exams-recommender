@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..constants import PRIORITIES, RECURRENCES, TASK_CATEGORIES, TASK_STATUSES, check_choice
 from ..database import get_db
-from ..deps import get_current_user, owned_or_404, user_today, utcnow
+from ..deps import get_current_user, owned_or_404, to_wall, user_today, user_tz, utcnow
 from ..models import (
     Exam,
     Goal,
@@ -207,6 +207,7 @@ def create_task(
 ):
     _validate_task_values(data)
     _validate_links(db, user, data)
+    tz = user_tz(user)
     task = Task(
         user_id=user.id,
         title=data.title,
@@ -215,12 +216,12 @@ def create_task(
         priority=data.priority,
         status=data.status,
         due_date=data.due_date,
-        start_at=data.start_at,
-        end_at=data.end_at,
+        start_at=to_wall(data.start_at, tz),
+        end_at=to_wall(data.end_at, tz),
         estimated_minutes=data.estimated_minutes,
         actual_minutes=data.actual_minutes,
         recurrence=data.recurrence,
-        reminder_at=data.reminder_at,
+        reminder_at=to_wall(data.reminder_at, tz),
         tags=data.tags,
         notes=data.notes,
         sort_order=_next_sort_order(db, user.id),
@@ -272,6 +273,10 @@ def update_task(
     _validate_links(db, user, data)
     changes = data.model_dump(exclude_unset=True)
     expected = changes.pop("expected_updated_at", None)
+    tz = user_tz(user)
+    for field in ("start_at", "end_at", "reminder_at"):
+        if field in changes:
+            changes[field] = to_wall(changes[field], tz)
     if expected and task.updated_at:
         server = as_naive_utc(task.updated_at).replace(tzinfo=None)
         client = as_naive_utc(expected).replace(tzinfo=None)

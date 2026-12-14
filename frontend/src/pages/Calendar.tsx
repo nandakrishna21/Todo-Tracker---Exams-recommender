@@ -243,6 +243,19 @@ export function CalendarPage() {
     }
   };
 
+  const snoozeReminder = async (reminder: Reminder, minutes: number) => {
+    setBusy(reminder.id);
+    try {
+      await api.post("/calendar/reminders/snooze", { source: "reminder", id: reminder.id, minutes });
+      toast.info(`Snoozed for ${minutes} minutes`);
+      remindersState.reload();
+    } catch {
+      toast.error("Could not snooze reminder");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const itemLink = (item: CalendarItem): string | null => {
     if (item.source === "task") return "/tasks";
     if (item.source === "exam") return `/exams/${item.id}`;
@@ -385,6 +398,12 @@ export function CalendarPage() {
                       <p className="truncate text-sm font-medium">{reminder.title}</p>
                       <p className="muted text-[11px]">{formatDate(reminder.remind_at)} · {formatTime12(reminder.remind_at.slice(11, 16))}</p>
                     </div>
+                    <button type="button" className="rounded-lg border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--muted)] hover:text-[var(--primary)]" disabled={busy === reminder.id} onClick={() => void snoozeReminder(reminder, 10)} title="Snooze 10 minutes">
+                      +10m
+                    </button>
+                    <button type="button" className="rounded-lg border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--muted)] hover:text-[var(--primary)]" disabled={busy === reminder.id} onClick={() => void snoozeReminder(reminder, 60)} title="Snooze 1 hour">
+                      +1h
+                    </button>
                     <button type="button" className="icon-btn h-7 w-7" disabled={busy === reminder.id} onClick={() => void completeReminder(reminder)} aria-label="Complete reminder">
                       <Icon name="check" size={14} />
                     </button>

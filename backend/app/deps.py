@@ -47,6 +47,25 @@ def user_today(user: User) -> date:
     return datetime.now(tz).date()
 
 
+def user_tz(user: User) -> ZoneInfo:
+    try:
+        return ZoneInfo(user.timezone or "UTC")
+    except Exception:
+        return timezone.utc
+
+
+def to_wall(value: Optional[datetime], tz: ZoneInfo) -> Optional[datetime]:
+    """Store/compare datetimes as the user's local wall-clock time.
+
+    Naive values are already wall-clock. Aware values (e.g. ISO strings with a
+    Z suffix) are converted to the user's timezone and made naive so a 9pm
+    reminder stays 9pm regardless of the server's UTC timezone.
+    """
+    if value is None or value.tzinfo is None:
+        return value
+    return value.astimezone(tz).replace(tzinfo=None)
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 

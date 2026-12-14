@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..constants import HABIT_CATEGORIES, HABIT_STATUSES, check_choice
 from ..database import get_db
-from ..deps import get_current_user, owned_or_404, user_today
+from ..deps import get_current_user, owned_or_404, to_wall, user_today, user_tz
 from ..models import Habit, HabitLog, User
 from ..schemas import HabitCreate, HabitLogIn, HabitLogOut, HabitUpdate
 from ..serializers import habit_dict, streak_for
@@ -17,11 +17,19 @@ router = APIRouter(prefix="/habits", tags=["habits"])
 
 def _stats(habit: Habit, today: date) -> dict:
     logs = list(habit.logs)
-    current, longest = streak_for(logs, today)
+    current, longest = streak_for(logs, today, habit.paused_until)
     completed_dates = {lg.date for lg in logs if lg.status == "completed"}
     window_start = today - timedelta(days=29)
+    eligible = 0
+    for offset in range(30):
+        day = window_start + timedelta(days=offset)
+        if habit.paused_until and day <= habit.paused_until:
+            continue
+        if habit.start_date and day < habit.start_date:
+            continue
+        eligible += 1
     completed_window = sum(1 for d in completed_dates if window_start <= d <= today)
-    percent = round(completed_window / 30 * 100)
+    percent = round(completed_window / eligible * 100) if eligible else 0
     monday = today - timedelta(days=today.weekday())
     week_completed = sum(1 for d in completed_dates if monday <= d <= today)
     target = habit.target_per_week if habit.frequency == "weekly" else 7
@@ -34,6 +42,7 @@ def _stats(habit: Habit, today: date) -> dict:
         "weekly_completed": week_completed,
         "weekly_percent": weekly_percent,
         "today_status": today_log.status if today_log else None,
+        "paused": bool(habit.paused_until and habit.paused_until >= today),
     }
 
 
@@ -85,7 +94,7 @@ def create_habit(
         frequency=data.frequency,
         target_per_week=data.target_per_week,
         preferred_time=data.preferred_time,
-        reminder_at=data.reminder_at,
+        reminder_at=to_wall(data.reminder_at, user_tz(user)),
         start_date=data.start_date or user_today(user),
         is_active=data.is_active,
     )
@@ -104,6 +113,8 @@ def update_habit(
 ):
     habit = owned_or_404(db, Habit, habit_id, user, "Habit")
     changes = data.model_dump(exclude_unset=True)
+    if "reminder_at" in changes:
+        changes["reminder_at"] = to_wall(changes["reminder_at"], user_tz(user))
     if "category" in changes and changes["category"] is not None:
         check_choice(changes["category"], HABIT_CATEGORIES, "category")
     if "frequency" in changes and changes["frequency"] not in ("daily", "weekly", None):
@@ -125,6 +136,57 @@ def delete_habit(
     db.delete(habit)
     db.commit()
     return {"ok": True}
+
+
+@router.get("/{habit_id}/history")
+def habit_history(
+    habit_id: int,
+    days: int = 365,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    days = max(7, min(days, 730))
+    habit = owned_or_404(db, Habit, habit_id, user, "Habit")
+    today = user_today(user)
+    start = today - timedelta(days=days - 1)
+
+    def load_logs() -> list[HabitLog]:
+        return (
+            db.query(HabitLog)
+            .filter(HabitLog.habit_id == habit.id, HabitLog.date >= start, HabitLog.date <= today)
+            .order_by(HabitLog.date.asc())
+            .all()
+        )
+
+    logs = load_logs()
+    existing = {lg.date for lg in logs}
+
+    if habit.frequency == "daily":
+        cutoff = max(start, today - timedelta(days=60), habit.start_date or start)
+        cursor = cutoff
+        created = False
+        while cursor < today:
+            if habit.paused_until and cursor <= habit.paused_until:
+                cursor += timedelta(days=1)
+                continue
+            if cursor not in existing:
+                db.add(HabitLog(user_id=user.id, habit_id=habit.id, date=cursor, status="missed"))
+                created = True
+            cursor += timedelta(days=1)
+        if created:
+            db.commit()
+            logs = load_logs()
+
+    return {
+        "habit_id": habit.id,
+        "name": habit.name,
+        "today": today,
+        "start": start,
+        "end": today,
+        "paused_until": habit.paused_until,
+        "stats": _stats(habit, today),
+        "logs": [{"date": lg.date.isoformat(), "status": lg.status} for lg in logs],
+    }
 
 
 @router.post("/{habit_id}/logs", response_model=HabitLogOut)

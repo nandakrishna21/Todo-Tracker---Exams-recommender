@@ -81,6 +81,7 @@ def habit_dict(habit: Habit, logs: Optional[Iterable[HabitLog]] = None) -> dict:
         "reminder_at": habit.reminder_at,
         "start_date": habit.start_date,
         "is_active": habit.is_active,
+        "paused_until": habit.paused_until,
         "logs": [
             {"id": lg.id, "date": lg.date, "status": lg.status, "note": lg.note}
             for lg in sorted(log_list, key=lambda x: x.date)
@@ -315,14 +316,21 @@ def note_dict(note: Note) -> dict:
     }
 
 
-def streak_for(logs: list[HabitLog], today: date) -> tuple[int, int]:
+def streak_for(
+    logs: list[HabitLog], today: date, paused_until: Optional[date] = None
+) -> tuple[int, int]:
     completed = {lg.date for lg in logs if lg.status == "completed"}
     current = 0
     cursor = today
     if cursor not in completed:
         cursor = date.fromordinal(cursor.toordinal() - 1)
-    while cursor in completed:
-        current += 1
+    while True:
+        if cursor in completed:
+            current += 1
+        elif paused_until and cursor <= paused_until:
+            pass
+        else:
+            break
         cursor = date.fromordinal(cursor.toordinal() - 1)
     longest = 0
     run = 0

@@ -84,3 +84,48 @@ def test_routines_today_and_toggle(client):
     )
     assert updated.status_code == 200
     assert len(updated.json()["activities"]) == 1
+
+
+def test_habit_history_autofills_missed_and_respects_pause(client):
+    from datetime import date, timedelta
+
+    register_user(client)
+    today = date.fromisoformat(today_iso(client))
+    start = (today - timedelta(days=9)).isoformat()
+    habit = client.post(
+        "/api/habits",
+        json={"name": "Walk", "frequency": "daily", "start_date": start},
+    ).json()
+
+    paused_until = (today - timedelta(days=7)).isoformat()
+    patched = client.patch(
+        f"/api/habits/{habit['id']}", json={"paused_until": paused_until}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["paused_until"] == paused_until
+
+    history = client.get(
+        f"/api/habits/{habit['id']}/history", params={"days": 30}
+    ).json()
+    statuses = {log["date"]: log["status"] for log in history["logs"]}
+
+    assert (today - timedelta(days=7)).isoformat() not in statuses
+    assert (today - timedelta(days=9)).isoformat() == start
+    assert statuses.get(start) is None
+    missed_day = (today - timedelta(days=4)).isoformat()
+    assert statuses.get(missed_day) == "missed"
+
+    client.post(
+        f"/api/habits/{habit['id']}/logs",
+        json={"date": missed_day, "status": "completed"},
+    )
+    client.post(
+        f"/api/habits/{habit['id']}/logs",
+        json={"date": today.isoformat(), "status": "completed"},
+    )
+    refreshed = client.get(
+        f"/api/habits/{habit['id']}/history", params={"days": 30}
+    ).json()
+    refreshed_statuses = {log["date"]: log["status"] for log in refreshed["logs"]}
+    assert refreshed_statuses[missed_day] == "completed"
+    assert refreshed["stats"]["current_streak"] >= 1

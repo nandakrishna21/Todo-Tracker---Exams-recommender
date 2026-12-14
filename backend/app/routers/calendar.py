@@ -5,15 +5,17 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..constants import EVENT_CATEGORIES, check_choice
 from ..database import get_db
-from ..deps import get_current_user, owned_or_404, user_today, utcnow
+from ..deps import get_current_user, owned_or_404, to_wall, user_today
 from ..models import (
     CalendarEvent,
     Exam,
+    Habit,
     Interview,
     Reminder,
     StudySession,
@@ -226,7 +228,11 @@ def create_event(
     db: Session = Depends(get_db),
 ):
     check_choice(data.category, EVENT_CATEGORIES, "category")
-    event = CalendarEvent(user_id=user.id, **data.model_dump())
+    tz = _user_tz(user)
+    payload = data.model_dump()
+    for field in ("start_at", "end_at", "reminder_at"):
+        payload[field] = to_wall(payload.get(field), tz)
+    event = CalendarEvent(user_id=user.id, **payload)
     db.add(event)
     db.commit()
     db.refresh(event)
@@ -242,6 +248,10 @@ def update_event(
 ):
     event = owned_or_404(db, CalendarEvent, event_id, user, "Event")
     changes = data.model_dump(exclude_unset=True)
+    tz = _user_tz(user)
+    for field in ("start_at", "end_at", "reminder_at"):
+        if field in changes:
+            changes[field] = to_wall(changes[field], tz)
     if "category" in changes and changes["category"]:
         check_choice(changes["category"], EVENT_CATEGORIES, "category")
     for field, value in changes.items():
@@ -282,6 +292,7 @@ def create_reminder(
     db: Session = Depends(get_db),
 ):
     reminder = Reminder(user_id=user.id, **data.model_dump())
+    reminder.remind_at = to_wall(reminder.remind_at, _user_tz(user))
     db.add(reminder)
     db.commit()
     db.refresh(reminder)
@@ -296,7 +307,10 @@ def update_reminder(
     db: Session = Depends(get_db),
 ):
     reminder = owned_or_404(db, Reminder, reminder_id, user, "Reminder")
-    for field, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    if "remind_at" in changes:
+        changes["remind_at"] = to_wall(changes["remind_at"], _user_tz(user))
+    for field, value in changes.items():
         setattr(reminder, field, value)
     db.commit()
     return reminder_dict(reminder)
@@ -316,53 +330,236 @@ def delete_reminder(
 
 @router.get("/reminders/due")
 def due_reminders(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    now = utcnow()
-    horizon = now + timedelta(minutes=60)
+    """Reminders that should alert the user now.
+
+    Datetimes are treated as the user's wall-clock time so a 9pm reminder fires
+    at 9pm IST even though the database stores UTC-typed values.
+    """
+    tz = _user_tz(user)
+    now_wall = datetime.now(tz).replace(tzinfo=None)
+    prefs = user.preferences
+    lead = prefs.reminder_lead_minutes if prefs and prefs.reminder_lead_minutes is not None else 15
+    lead = max(0, min(240, lead))
+    grace = timedelta(minutes=120)
+    horizon = now_wall + timedelta(minutes=lead)
+    floor = now_wall - grace
+
+    def wall(value: datetime) -> datetime:
+        return value.replace(tzinfo=None)
+
+    def in_window(value: datetime) -> bool:
+        return floor <= value <= horizon
+
     items: list[dict] = []
-    rows = (
-        db.query(Reminder)
-        .filter(
-            Reminder.user_id == user.id,
-            Reminder.is_done.is_(False),
-            Reminder.remind_at <= horizon,
+
+    def add(
+        *,
+        key: str,
+        item_id: int,
+        title: str,
+        remind_at: datetime,
+        source: str,
+        related_type: str | None = None,
+        related_id: int | None = None,
+        subtitle: str = "",
+    ) -> None:
+        items.append(
+            {
+                "key": key,
+                "id": item_id,
+                "title": title,
+                "subtitle": subtitle,
+                "remind_at": remind_at,
+                "is_done": False,
+                "source": source,
+                "related_type": related_type,
+                "related_id": related_id,
+                "overdue": remind_at < now_wall,
+            }
         )
+
+    reminders = (
+        db.query(Reminder)
+        .filter(Reminder.user_id == user.id, Reminder.is_done.is_(False))
         .order_by(Reminder.remind_at.asc())
-        .limit(50)
+        .limit(300)
         .all()
     )
-    for row in rows:
-        item = reminder_dict(row)
-        item["source"] = "reminder"
-        item["overdue"] = row.remind_at.replace(tzinfo=None) < now.replace(tzinfo=None)
-        items.append(item)
+    for row in reminders:
+        when = wall(row.remind_at)
+        if in_window(when):
+            add(
+                key=f"reminder-{row.id}",
+                item_id=row.id,
+                title=row.title,
+                remind_at=when,
+                source="reminder",
+                related_type=row.related_type or "reminder",
+                related_id=row.related_id,
+            )
 
     tasks = (
         db.query(Task)
         .filter(
             Task.user_id == user.id,
             Task.reminder_at.isnot(None),
-            Task.reminder_at <= horizon,
             Task.status.notin_(["Completed", "Cancelled"]),
         )
         .order_by(Task.reminder_at.asc())
-        .limit(50)
+        .limit(200)
         .all()
     )
     for task in tasks:
-        items.append(
-            {
-                "id": task.id,
-                "title": f"Task reminder: {task.title}",
-                "remind_at": task.reminder_at,
-                "is_done": False,
-                "source": "task",
-                "related_type": "task",
-                "related_id": task.id,
-                "overdue": task.reminder_at.replace(tzinfo=None) < now.replace(tzinfo=None),
-            }
+        when = wall(task.reminder_at)
+        if in_window(when):
+            add(
+                key=f"task-{task.id}",
+                item_id=task.id,
+                title=f"Task: {task.title}",
+                remind_at=when,
+                source="task",
+                related_type="task",
+                related_id=task.id,
+            )
+
+    today = now_wall.date()
+    habits = (
+        db.query(Habit)
+        .filter(Habit.user_id == user.id, Habit.is_active.is_(True), Habit.reminder_at.isnot(None))
+        .all()
+    )
+    for habit in habits:
+        if habit.paused_until and habit.paused_until >= today:
+            continue
+        logged_today = any(lg.date == today and lg.status in ("completed", "skipped") for lg in habit.logs)
+        if logged_today:
+            continue
+        stored = wall(habit.reminder_at)
+        when = datetime.combine(today, stored.time()) if habit.frequency == "daily" else stored
+        if in_window(when):
+            add(
+                key=f"habit-{habit.id}",
+                item_id=habit.id,
+                title=f"Habit: {habit.name}",
+                remind_at=when,
+                source="habit",
+                related_type="habit",
+                related_id=habit.id,
+            )
+
+    events = (
+        db.query(CalendarEvent)
+        .filter(CalendarEvent.user_id == user.id, CalendarEvent.reminder_at.isnot(None))
+        .all()
+    )
+    for event in events:
+        when = wall(event.reminder_at)
+        if in_window(when):
+            add(
+                key=f"event-{event.id}",
+                item_id=event.id,
+                title=f"Event: {event.title}",
+                remind_at=when,
+                source="event",
+                related_type="event",
+                related_id=event.id,
+            )
+
+    interviews = (
+        db.query(Interview)
+        .filter(Interview.user_id == user.id, Interview.interview_date >= today, Interview.interview_date <= today + timedelta(days=2))
+        .all()
+    )
+    for interview in interviews:
+        try:
+            hour, minute = [int(x) for x in (interview.interview_time or "").split(":")]
+            when = datetime.combine(interview.interview_date, time(hour, minute))
+        except (ValueError, AttributeError):
+            when = datetime.combine(interview.interview_date, time(9, 0))
+        if in_window(when):
+            add(
+                key=f"interview-{interview.id}",
+                item_id=interview.id,
+                title=f"Interview: {interview.company} — {interview.round}",
+                remind_at=when,
+                source="interview",
+                related_type="interview",
+                related_id=interview.id,
+            )
+
+    exams = (
+        db.query(Exam)
+        .filter(Exam.user_id == user.id, Exam.exam_date.isnot(None))
+        .all()
+    )
+    for exam in exams:
+        for label, value in [
+            ("Exam date", exam.exam_date),
+            ("Application deadline", exam.application_deadline),
+            ("Notification", exam.notification_date),
+            ("Admit card", exam.admit_card_date),
+        ]:
+            if not value or value != today:
+                continue
+            # A milestone alerts the whole day it falls on.
+            when = datetime.combine(value, time.min)
+            add(
+                key=f"exam-{exam.id}-{label}",
+                item_id=exam.id,
+                title=f"{exam.name}: {label} today",
+                remind_at=when,
+                source="exam",
+                related_type="exam",
+                related_id=exam.id,
+            )
+
+    items.sort(key=lambda x: x["remind_at"])
+    return {"now": now_wall, "items": items}
+
+
+class SnoozeIn(BaseModel):
+    source: str
+    id: int
+    minutes: int = Field(default=10, ge=1, le=1440)
+
+
+@router.post("/reminders/snooze")
+def snooze_reminder(
+    data: SnoozeIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    tz = _user_tz(user)
+    target = datetime.now(tz).replace(tzinfo=None) + timedelta(minutes=data.minutes)
+    if data.source == "reminder":
+        row = owned_or_404(db, Reminder, data.id, user, "Reminder")
+        row.is_done = False
+        row.remind_at = target
+    elif data.source == "task":
+        task = owned_or_404(db, Task, data.id, user, "Task")
+        task.reminder_at = target
+    elif data.source == "habit":
+        habit = owned_or_404(db, Habit, data.id, user, "Habit")
+        habit.reminder_at = target
+    elif data.source == "event":
+        event = owned_or_404(db, CalendarEvent, data.id, user, "Event")
+        event.reminder_at = target
+    elif data.source == "exam":
+        exam = owned_or_404(db, Exam, data.id, user, "Exam")
+        db.add(
+            Reminder(
+                user_id=user.id,
+                title=f"{exam.name}: reminder",
+                remind_at=target,
+                related_type="exam",
+                related_id=exam.id,
+            )
         )
-    items.sort(key=lambda x: str(x["remind_at"]))
-    return {"now": now, "items": items}
+    else:
+        raise HTTPException(status_code=422, detail="Unsupported reminder source")
+    db.commit()
+    return {"ok": True, "remind_at": target}
+
 
 
 @router.post("/reminders/{reminder_id}/done")
