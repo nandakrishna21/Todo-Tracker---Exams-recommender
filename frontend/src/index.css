@@ -26,7 +26,7 @@
   --card-soft: #0d1220;
   --border: #232a3d;
   --text: #f2f4f9;
-  --muted: #98a2b3;
+  --muted: #b6c0cf;
   --primary: #818cf8;
   --primary-soft: #1e1b4b;
   --success: #34d399;
@@ -268,4 +268,17 @@ body {
   padding-left: 0.75rem;
   color: var(--muted);
   margin: 0.75rem 0;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  main {
+    padding-bottom: 0 !important;
+  }
+  .card {
+    break-inside: avoid;
+    box-shadow: none;
+  }
 }

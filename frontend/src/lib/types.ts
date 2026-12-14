@@ -557,4 +557,44 @@ export interface AgentRunResult {
   skipped: number;
 }
 
+export interface PushStatus {
+  subscribed: boolean;
+  count: number;
+  configured: boolean;
+}
+
+export interface ResumeVersion {
+  id: number;
+  name: string;
+  link: string;
+  notes: string;
+  is_default: boolean;
+  updated_at?: string;
+}
+
+export interface Offer {
+  id: number;
+  company: string;
+  role: string;
+  ctc: string;
+  location: string;
+  offer_date: string | null;
+  status: "Pending" | "Accepted" | "Declined" | "Negotiating";
+  notes: string;
+  updated_at?: string;
+}
+
+export interface RevisionQueueItem {
+  id: number;
+  name: string;
+  subject: string;
+  exam_id: number;
+  exam_name: string;
+  days_left: number | null;
+  priority: string;
+  learning_status: string;
+  revision_status: string;
+  completion_percentage: number;
+}
+
 

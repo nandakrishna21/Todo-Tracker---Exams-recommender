@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user, owned_or_404, user_today
-from ..models import Task, TimelineChannel, TimelineEntry, User
+from ..models import JobApplication, Task, TimelineChannel, TimelineEntry, User
 from ..services import youtube
 from ..services.youtube import DEFAULT_KEYWORDS, YouTubeError
 
@@ -53,6 +53,12 @@ class EntryUpdate(BaseModel):
 class EntryTaskIn(BaseModel):
     category: str = "Government Exams"
     priority: str = "Medium"
+
+
+class EntryJobIn(BaseModel):
+    company: str = ""
+    job_title: str = ""
+    location: str = ""
 
 
 def _naive(value: Optional[datetime]) -> Optional[datetime]:
@@ -348,6 +354,32 @@ def delete_entry(
     db.delete(entry)
     db.commit()
     return {"ok": True}
+
+
+@router.post("/{entry_id}/job")
+def entry_to_job(
+    entry_id: int,
+    payload: Optional[EntryJobIn] = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    entry = owned_or_404(db, TimelineEntry, entry_id, user, "Entry")
+    options = payload or EntryJobIn()
+    job = JobApplication(
+        user_id=user.id,
+        company=(options.company or entry.channel_name or "Unknown")[:200],
+        job_title=(options.job_title or entry.title)[:200],
+        location=options.location[:160],
+        job_url=entry.url,
+        application_date=user_today(user),
+        status="Interested",
+        notes=entry.summary,
+    )
+    entry.is_read = True
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return {"ok": True, "job_id": job.id}
 
 
 @router.post("/{entry_id}/task")

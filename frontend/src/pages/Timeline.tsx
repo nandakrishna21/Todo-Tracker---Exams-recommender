@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import {
   ConfirmDialog,
@@ -49,8 +49,23 @@ export function TimelinePage() {
   const [addOpen, setAddOpen] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
   const [deleting, setDeleting] = useState<TimelineEntry | null>(null);
+  const autoRefreshed = useRef(false);
 
   const channels = channelsState.data?.items ?? [];
+
+  useEffect(() => {
+    if (autoRefreshed.current || !channels.length) return;
+    autoRefreshed.current = true;
+    void (async () => {
+      try {
+        await api.post<{ added: number }>("/timeline/refresh", {});
+        reload();
+      } catch {
+        /* silent auto-refresh */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channels.length]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -87,6 +102,16 @@ export function TimelinePage() {
       reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not create task");
+    }
+  };
+
+  const saveJob = async (entry: TimelineEntry) => {
+    try {
+      await api.post(`/timeline/${entry.id}/job`, {});
+      toast.success("Saved to Career");
+      reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save job");
     }
   };
 
@@ -166,6 +191,7 @@ export function TimelinePage() {
         </span>
         <input
           className="input pl-9 pr-9"
+          data-search
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search updates…"
@@ -250,6 +276,9 @@ export function TimelinePage() {
                           </button>
                           <button type="button" className="chip" onClick={() => void convertToTask(entry)}>
                             <Icon name="plus" size={11} /> Add task
+                          </button>
+                          <button type="button" className="chip" onClick={() => void saveJob(entry)}>
+                            <Icon name="career" size={11} /> Save job
                           </button>
                           <button type="button" className="chip text-rose-500" onClick={() => setDeleting(entry)}>
                             <Icon name="trash" size={11} /> Remove
@@ -418,9 +447,31 @@ function FollowChannelModal({ onClose, onSaved }: { onClose: () => void; onSaved
           </select>
         </Field>
         {filterMode === "keywords" && (
-          <Field label="Keywords" hint="Comma separated. Matching is case-insensitive on video titles.">
-            <textarea className="input min-h-[70px]" value={keywords} onChange={(event) => setKeywords(event.target.value)} />
-          </Field>
+          <>
+            <div>
+              <p className="muted mb-1.5 text-[11px] font-semibold uppercase">Presets</p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: "Govt exams (SSC/UPSC)", keywords: "ssc, upsc, notification, vacancy, admit card, result" },
+                  { label: "Banking", keywords: "bank, ibps, sbi, rrb, clerk, po" },
+                  { label: "IT jobs", keywords: "hiring, job, developer, software, apply" },
+                  { label: "Teaching", keywords: "teacher, tet, ctet, vacancy" },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="chip"
+                    onClick={() => setKeywords(preset.keywords)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Field label="Keywords" hint="Comma separated. Matching is case-insensitive on video titles.">
+              <textarea className="input min-h-[70px]" value={keywords} onChange={(event) => setKeywords(event.target.value)} />
+            </Field>
+          </>
         )}
       </div>
     </Modal>

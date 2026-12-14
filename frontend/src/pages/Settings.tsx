@@ -13,6 +13,7 @@ import { useTheme, type ThemeMode } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { api, downloadJson } from "../lib/api";
 import { queueLength } from "../lib/offline";
+import { disablePush, enablePush, pushSupported } from "../lib/push";
 import { useInstallPrompt } from "../lib/useInstallPrompt";
 import { cn, todayISO } from "../lib/utils";
 
@@ -68,12 +69,76 @@ export function SettingsPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [queued, setQueued] = useState(queueLength);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [feedUrl, setFeedUrl] = useState("");
 
   useEffect(() => {
     const onQueue = () => setQueued(queueLength());
     window.addEventListener("lifeos:queue", onQueue);
     return () => window.removeEventListener("lifeos:queue", onQueue);
   }, []);
+
+  const refreshPushAndFeed = async () => {
+    try {
+      const status = await api.get<{ subscribed: boolean; configured: boolean }>("/push/status", false);
+      setPushSubscribed(status.subscribed);
+    } catch {
+      /* push unavailable */
+    }
+    try {
+      const feed = await api.get<{ url: string }>("/calendar/feed-link", false);
+      setFeedUrl(feed.url);
+    } catch {
+      /* feed unavailable */
+    }
+  };
+
+  useEffect(() => {
+    void refreshPushAndFeed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const togglePush = async (value: boolean) => {
+    if (!pushSupported()) {
+      toast.error("This browser does not support push notifications.");
+      return;
+    }
+    setPushBusy(true);
+    try {
+      if (value) {
+        const result = await enablePush();
+        if (result === "ok") {
+          setPushSubscribed(true);
+          toast.success("Push reminders enabled");
+        } else if (result === "unconfigured") {
+          toast.error("Push is not configured on the server yet.");
+        } else if (result === "denied") {
+          toast.info("Notification permission was not granted.");
+        } else if (result === "unsupported") {
+          toast.error("This browser does not support push notifications.");
+        } else {
+          toast.error("Could not enable push reminders.");
+        }
+      } else if (await disablePush()) {
+        setPushSubscribed(false);
+        toast.success("Push reminders disabled");
+      } else {
+        toast.error("Could not disable push reminders.");
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const copyFeed = async () => {
+    try {
+      await navigator.clipboard.writeText(feedUrl);
+      toast.success("Calendar feed link copied");
+    } catch {
+      toast.error("Could not copy the feed link");
+    }
+  };
 
   useEffect(() => {
     setFullName(user?.full_name || "");
@@ -319,6 +384,7 @@ export function SettingsPage() {
           </div>
           <Toggle checked={preferences?.notifications_enabled ?? true} onChange={(value) => void toggleNotifications(value)} label="In-app reminders" description="Show a toast when a reminder is due." />
           <Toggle checked={preferences?.browser_notifications_enabled ?? false} onChange={(value) => void toggleBrowserNotifications(value)} label="Browser notifications" description="Requires permission from your browser." />
+          <Toggle checked={pushSubscribed} onChange={(value) => void togglePush(value)} label={pushBusy ? "Push reminders…" : "Reminder push notifications"} description="Delivers due reminders even when the app is closed (requires install on mobile)." />
           <Field label="Remind me before" className="mt-2">
             <select className="input" value={preferences?.reminder_lead_minutes ?? 15} onChange={(event) => void setLead(Number(event.target.value))}>
               {REMINDER_LEADS.map((lead) => <option key={lead} value={lead}>{lead === 0 ? "At the time" : `${lead} minutes before`}</option>)}
@@ -366,6 +432,16 @@ export function SettingsPage() {
           <button type="button" className="btn-secondary mt-2 w-full" onClick={() => void exportData()} disabled={exporting}>
             {exporting ? <Spinner size={15} /> : <Icon name="download" size={15} />} Export all data as JSON
           </button>
+          <div className="mt-3">
+            <p className="mb-1.5 text-xs font-semibold">Calendar feed (ICS)</p>
+            <div className="flex gap-2">
+              <input className="input min-w-0 flex-1 text-xs" readOnly value={feedUrl} placeholder="Loading feed link…" aria-label="Calendar feed URL" />
+              <button type="button" className="btn-secondary shrink-0 px-3 text-xs" onClick={() => void copyFeed()} disabled={!feedUrl}>
+                Copy
+              </button>
+            </div>
+            <p className="muted mt-1 text-[11px]">Subscribe in Google/Apple Calendar to see LifeOS tasks, exams and interviews.</p>
+          </div>
           <div className="mt-2 flex items-center justify-between rounded-xl bg-[var(--card-soft)] px-3 py-2 text-xs">
             <span className="muted">Offline changes waiting</span>
             <span className="font-semibold">{queued}</span>

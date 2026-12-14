@@ -3,12 +3,15 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
+import hashlib
+import hmac
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..constants import EVENT_CATEGORIES, check_choice
 from ..database import get_db
 from ..deps import get_current_user, owned_or_404, to_wall, user_today
@@ -595,3 +598,108 @@ def complete_reminder(
     reminder.is_done = True
     db.commit()
     return reminder_dict(reminder)
+
+
+def _feed_token(user_id: int) -> str:
+    signature = hmac.new(
+        settings.secret_key.encode(), f"calendar-feed:{user_id}".encode(), hashlib.sha256
+    ).hexdigest()[:32]
+    return f"{user_id}.{signature}"
+
+
+def _valid_feed_token(token: str) -> int | None:
+    try:
+        raw_id, signature = token.split(".", 1)
+        user_id = int(raw_id)
+    except (ValueError, AttributeError):
+        return None
+    expected = _feed_token(user_id).split(".", 1)[1]
+    return user_id if hmac.compare_digest(signature, expected) else None
+
+
+def _ics_escape(value: str) -> str:
+    return (
+        (value or "")
+        .replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\n", "\\n")
+    )
+
+
+def _ics_stamp(value: datetime) -> str:
+    return value.strftime("%Y%m%dT%H%M%S")
+
+
+@router.get("/feed-link")
+def feed_link(
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    base = str(request.base_url).rstrip("/")
+    token = _feed_token(user.id)
+    return {"url": f"{base}/api/calendar/feed/{token}.ics", "token": token}
+
+
+@router.get("/feed/{token}.ics")
+def calendar_feed(token: str, db: Session = Depends(get_db)):
+    user_id = _valid_feed_token(token)
+    if user_id is None:
+        raise HTTPException(status_code=404, detail="Feed not found")
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Feed not found")
+    today = user_today(user)
+    data = calendar_range(
+        start=today - timedelta(days=30),
+        end=today + timedelta(days=180),
+        user=user,
+        db=db,
+    )
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//LifeOS//Calendar Feed//EN",
+        "CALSCALE:GREGORIAN",
+        "X-WR-CALNAME:LifeOS",
+    ]
+    for item in data.get("items", []):
+        day = item.get("date")
+        if not day:
+            continue
+        start_value = item.get("start")
+        uid = f"{item.get('source', 'item')}-{item.get('id')}-{item.get('key', '')}@lifeos"
+        lines.append("BEGIN:VEVENT")
+        lines.append(f"UID:{uid}")
+        lines.append(f"DTSTAMP:{stamp}")
+        lines.append(f"SUMMARY:{_ics_escape(str(item.get('title', '')))}")
+        if item.get("all_day") or not start_value:
+            lines.append(f"DTSTART;VALUE=DATE:{day.replace('-', '')}")
+            next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+            lines.append(f"DTEND;VALUE=DATE:{next_day.replace('-', '')}")
+        else:
+            try:
+                start_dt = datetime.fromisoformat(str(start_value))
+            except ValueError:
+                start_dt = datetime.combine(date.fromisoformat(day), time(9, 0))
+            end_value = item.get("end")
+            try:
+                end_dt = (
+                    datetime.fromisoformat(str(end_value))
+                    if end_value
+                    else start_dt + timedelta(minutes=30)
+                )
+            except ValueError:
+                end_dt = start_dt + timedelta(minutes=30)
+            lines.append(f"DTSTART:{_ics_stamp(start_dt)}")
+            lines.append(f"DTEND:{_ics_stamp(end_dt)}")
+        if item.get("category"):
+            lines.append(f"CATEGORIES:{_ics_escape(str(item.get('category')))}")
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return Response(
+        content="\r\n".join(lines) + "\r\n",
+        media_type="text/calendar",
+        headers={"Content-Disposition": "attachment; filename=lifeos.ics"},
+    )

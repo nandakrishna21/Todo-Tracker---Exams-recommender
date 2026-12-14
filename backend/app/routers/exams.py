@@ -497,6 +497,55 @@ def exam_analytics(user: User = Depends(get_current_user), db: Session = Depends
     }
 
 
+@router.get("/revision-queue")
+def revision_queue(
+    limit: int = 10,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Weak/incomplete topics ordered for the next revision session."""
+    today = user_today(user)
+    exams = {exam.id: exam for exam in db.query(Exam).filter(Exam.user_id == user.id).all()}
+    topics = (
+        db.query(ExamTopic)
+        .filter(
+            ExamTopic.user_id == user.id,
+            ExamTopic.learning_status != "Completed",
+        )
+        .all()
+    )
+    status_rank = {"Needs Revision": 0, "Learning": 1, "Practiced": 2, "Not Started": 3}
+    priority_rank = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
+    topics.sort(
+        key=lambda topic: (
+            status_rank.get(topic.learning_status, 4),
+            0 if topic.revision_status == "Due" else 1,
+            priority_rank.get(topic.priority, 4),
+            topic.completion_percentage,
+            topic.name.lower(),
+        )
+    )
+    items = []
+    for topic in topics[: max(1, min(limit, 50))]:
+        exam = exams.get(topic.exam_id)
+        days_left = (exam.exam_date - today).days if exam and exam.exam_date else None
+        items.append(
+            {
+                "id": topic.id,
+                "name": topic.name,
+                "subject": topic.subject.name if topic.subject else "",
+                "exam_id": topic.exam_id,
+                "exam_name": exam.name if exam else "",
+                "days_left": days_left,
+                "priority": topic.priority,
+                "learning_status": topic.learning_status,
+                "revision_status": topic.revision_status,
+                "completion_percentage": topic.completion_percentage,
+            }
+        )
+    return {"items": items}
+
+
 @router.get("/{exam_id}")
 def get_exam(
     exam_id: int,

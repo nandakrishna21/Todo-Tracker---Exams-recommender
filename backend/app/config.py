@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1"
     ai_request_timeout: int = 20
 
+    push_vapid_public_key: str = ""
+    push_vapid_private_key: str = ""
+    push_contact_email: str = "admin@lifeos.app"
+    push_cron_secret: str = ""
+
     @property
     def origins(self) -> List[str]:
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]

@@ -631,3 +631,52 @@ class TimelineEntry(Base, TimestampMixin):
     tags: Mapped[list] = mapped_column(JSON, default=list)
 
     channel: Mapped[Optional["TimelineChannel"]] = relationship(back_populates="entries")
+
+
+class PushSubscription(Base, TimestampMixin):
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "endpoint", name="uq_push_user_endpoint"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(600))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class PushDelivery(Base, TimestampMixin):
+    __tablename__ = "push_deliveries"
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", "day", name="uq_push_delivery_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(200))
+    day: Mapped[date] = mapped_column(Date)
+
+
+class ResumeVersion(Base, TimestampMixin):
+    __tablename__ = "resume_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    link: Mapped[str] = mapped_column(String(600), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Offer(Base, TimestampMixin):
+    __tablename__ = "offers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    company: Mapped[str] = mapped_column(String(200), nullable=False)
+    role: Mapped[str] = mapped_column(String(200), default="")
+    ctc: Mapped[str] = mapped_column(String(80), default="")
+    location: Mapped[str] = mapped_column(String(160), default="")
+    offer_date: Mapped[Optional[date]] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="Pending")
+    notes: Mapped[str] = mapped_column(Text, default="")

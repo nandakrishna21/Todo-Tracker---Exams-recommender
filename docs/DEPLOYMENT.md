@@ -145,3 +145,14 @@ Dir:     F:\To Do Tracker\backend
 - Run behind a firewall; expose only the proxy port.
 - Keep dependencies updated (`pip list --outdated`, `npm outdated`).
 - Rotate AI keys if leaked; they are never sent to the browser.
+
+## 11. Closed-app push reminders (optional)
+
+Web Push delivers due reminders even when no browser is open. It needs three server env vars plus one GitHub Actions secret:
+
+1. Generate a VAPID keypair: `python backend/scripts/generate_vapid.py` (keep the private key secret — never commit it).
+2. On Render set `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, and a random `PUSH_CRON_SECRET`.
+3. In GitHub repo **Settings → Secrets and variables → Actions**, add the same value as secret `PUSH_CRON_SECRET` (and optionally variable `API_BASE_URL`).
+4. The included workflow (`.github/workflows/push-reminders.yml`) then posts to `/api/push/cron` every 15 minutes. Users opt in from **Settings → Reminder push notifications**; on iOS the app must be installed to the home screen (iOS 16.4+).
+
+Without these settings the push endpoints report `configured: false` and in-app reminders keep working as before.

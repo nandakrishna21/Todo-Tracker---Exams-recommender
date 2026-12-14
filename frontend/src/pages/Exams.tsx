@@ -19,7 +19,7 @@ import {
 } from "../components/ui";
 import { useToast } from "../context/ToastContext";
 import { api, isOfflineError } from "../lib/api";
-import type { Exam, ExamSubject, ExamTopic, MockScore, MockTest, StudySession } from "../lib/types";
+import type { Exam, ExamSubject, ExamTopic, MockScore, MockTest, RevisionQueueItem, StudySession } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { cn, formatDate, formatShortDate, minutesToHm, priorityClass, statusClass, todayISO } from "../lib/utils";
 
@@ -309,6 +309,57 @@ function ExamCard({ exam, onEdit }: { exam: Exam; onEdit: (exam: Exam) => void }
   );
 }
 
+function RevisionQueueCard() {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { data, loading, reload } = useApi<{ items: RevisionQueueItem[] }>("/exams/revision-queue?limit=8");
+  const items = data?.items ?? [];
+
+  const markRevised = async (item: RevisionQueueItem) => {
+    try {
+      await api.patch(`/exams/topics/${item.id}`, { revision_status: "Done", learning_status: "Practiced" });
+      toast.success(`Revised: ${item.name}`);
+      reload();
+    } catch {
+      toast.error("Could not update topic");
+    }
+  };
+
+  if (loading && !data) return <div className="skeleton mb-4 h-28" />;
+  if (!items.length) return null;
+
+  return (
+    <section className="card mb-4 p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="section-title">Revision queue</p>
+        <span className="muted text-[11px]">Weakest topics first</span>
+      </div>
+      <ul className="divide-y divide-[var(--border)]">
+        {items.map((item) => (
+          <li key={item.id} className="flex items-center gap-2 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{item.name}</p>
+              <p className="muted truncate text-[11px]">
+                {item.exam_name}
+                {item.subject ? ` · ${item.subject}` : ""}
+                {item.days_left !== null ? ` · ${item.days_left}d left` : ""}
+                {` · ${item.completion_percentage}% done`}
+              </p>
+            </div>
+            <Badge className={priorityClass(item.priority)}>{item.priority}</Badge>
+            <button type="button" className="chip" onClick={() => void markRevised(item)}>
+              <Icon name="check" size={11} /> Revised
+            </button>
+            <Link to={`/exams/${item.exam_id}`} className="icon-btn h-7 w-7" aria-label="Open exam">
+              <Icon name="chevron-right" size={13} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ExamsPage() {
   const { data, loading, error, reload } = useApi<{ items: Exam[] }>("/exams");
   const [editing, setEditing] = useState<Exam | "new" | null>(null);
@@ -340,6 +391,8 @@ export function ExamsPage() {
           </button>
         }
       />
+
+      <RevisionQueueCard />
 
       {exams.length > 0 && (
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">

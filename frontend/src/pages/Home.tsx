@@ -60,6 +60,7 @@ export function HomePage() {
   const toast = useToast();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
+  const [onboarded, setOnboarded] = useState(() => localStorage.getItem("lifeos:onboarded") === "1");
 
   const run = async (key: string, action: () => Promise<unknown>, success?: string) => {
     setBusy(key);
@@ -108,6 +109,42 @@ export function HomePage() {
 
   return (
     <div className="space-y-4">
+      {!onboarded && (
+        <section className="card border-l-4 p-4" style={{ borderLeftColor: "var(--primary)" }}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold">Welcome to LifeOS</p>
+              <p className="muted mt-1 text-xs">Three quick ways to get started:</p>
+            </div>
+            <button
+              type="button"
+              className="icon-btn h-7 w-7 shrink-0"
+              aria-label="Dismiss welcome tips"
+              onClick={() => {
+                localStorage.setItem("lifeos:onboarded", "1");
+                setOnboarded(true);
+              }}
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {[
+              { to: "/tasks", icon: "tasks", title: "Add today’s tasks", hint: "Tap the + button anywhere to add fast." },
+              { to: "/habits", icon: "habits", title: "Log a habit", hint: "See the 12-month heatmap on each habit." },
+              { to: "/timeline", icon: "clock", title: "Follow job updates", hint: "YouTube channels and manual updates in one feed." },
+            ].map((tip) => (
+              <Link key={tip.to} to={tip.to} className="rounded-xl bg-[var(--card-soft)] p-3 hover:ring-2 hover:ring-[var(--primary)]/40">
+                <Icon name={tip.icon} size={17} className="text-[var(--primary)]" />
+                <p className="mt-1.5 text-sm font-semibold">{tip.title}</p>
+                <p className="muted text-[11px]">{tip.hint}</p>
+              </Link>
+            ))}
+          </div>
+          <p className="muted mt-2 text-[11px]">Tip: press ? anywhere for keyboard shortcuts, and enable push in Settings for closed-app reminders.</p>
+        </section>
+      )}
+
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 p-5 text-white shadow-lg shadow-indigo-600/20 sm:p-6">
         <div className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">

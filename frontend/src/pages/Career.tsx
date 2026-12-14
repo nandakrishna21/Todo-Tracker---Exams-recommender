@@ -14,7 +14,7 @@ import {
 } from "../components/ui";
 import { useToast } from "../context/ToastContext";
 import { api, buildQuery } from "../lib/api";
-import type { CareerSummary, Interview, Job } from "../lib/types";
+import type { CareerSummary, Interview, Job, Offer, ResumeVersion } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { cn, formatDate, formatShortDate, formatTime12, statusClass, todayISO } from "../lib/utils";
 
@@ -312,6 +312,181 @@ function InterviewForm({
   );
 }
 
+function ResumesOffersSection() {
+  const toast = useToast();
+  const resumesState = useApi<{ items: ResumeVersion[] }>("/career/resumes");
+  const offersState = useApi<{ items: Offer[] }>("/career/offers");
+  const [resumeName, setResumeName] = useState("");
+  const [resumeLink, setResumeLink] = useState("");
+  const [resumeDefault, setResumeDefault] = useState(false);
+  const [company, setCompany] = useState("");
+  const [role, setRole] = useState("");
+  const [ctc, setCtc] = useState("");
+  const [offerStatus, setOfferStatus] = useState<Offer["status"]>("Pending");
+
+  const addResume = async () => {
+    if (!resumeName.trim()) return;
+    try {
+      await api.post("/career/resumes", {
+        name: resumeName.trim(),
+        link: resumeLink.trim(),
+        is_default: resumeDefault,
+      });
+      setResumeName("");
+      setResumeLink("");
+      setResumeDefault(false);
+      resumesState.reload();
+      toast.success("Resume saved");
+    } catch {
+      toast.error("Could not save resume");
+    }
+  };
+
+  const addOffer = async () => {
+    if (!company.trim()) return;
+    try {
+      await api.post("/career/offers", {
+        company: company.trim(),
+        role: role.trim(),
+        ctc: ctc.trim(),
+        status: offerStatus,
+        offer_date: todayISO(),
+      });
+      setCompany("");
+      setRole("");
+      setCtc("");
+      offersState.reload();
+      toast.success("Offer tracked");
+    } catch {
+      toast.error("Could not add offer");
+    }
+  };
+
+  const patchOffer = async (offer: Offer, patch: Record<string, unknown>) => {
+    try {
+      await api.patch(`/career/offers/${offer.id}`, patch);
+      offersState.reload();
+    } catch {
+      toast.error("Could not update offer");
+    }
+  };
+
+  const resumes = resumesState.data?.items ?? [];
+  const offers = offersState.data?.items ?? [];
+
+  return (
+    <div className="mb-4 grid gap-4 lg:grid-cols-2">
+      <section className="card p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="section-title">Resume versions</p>
+          <span className="muted text-[11px]">Default is used first</span>
+        </div>
+        {resumes.length ? (
+          <ul className="mb-3 space-y-2">
+            {resumes.map((resume) => (
+              <li key={resume.id} className="flex items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">
+                    {resume.name}
+                    {resume.is_default && <span className="chip ml-2 px-1.5 py-0 text-[10px]">Default</span>}
+                  </p>
+                  {resume.link && (
+                    <a href={resume.link} target="_blank" rel="noreferrer" className="muted truncate text-[11px] hover:text-[var(--primary)]">
+                      {resume.link}
+                    </a>
+                  )}
+                </div>
+                {!resume.is_default && (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => void api.patch(`/career/resumes/${resume.id}`, { is_default: true }).then(() => resumesState.reload())}
+                  >
+                    Set default
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn h-7 w-7 hover:text-rose-500"
+                  aria-label={`Delete ${resume.name}`}
+                  onClick={() => void api.delete(`/career/resumes/${resume.id}`).then(() => resumesState.reload())}
+                >
+                  <Icon name="trash" size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted mb-3 text-sm">No resumes yet. Add each version you send out.</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <input className="input min-w-[130px] flex-1" value={resumeName} onChange={(event) => setResumeName(event.target.value)} placeholder="Resume name" />
+          <input className="input min-w-[160px] flex-1" value={resumeLink} onChange={(event) => setResumeLink(event.target.value)} placeholder="Link (Drive/overleaf)" />
+          <label className="flex items-center gap-1.5 text-xs">
+            <input type="checkbox" checked={resumeDefault} onChange={(event) => setResumeDefault(event.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
+            Default
+          </label>
+          <button type="button" className="btn-primary px-3 text-xs" disabled={!resumeName.trim()} onClick={() => void addResume()}>
+            <Icon name="plus" size={13} /> Add
+          </button>
+        </div>
+      </section>
+
+      <section className="card p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="section-title">Offers & CTC</p>
+          <span className="muted text-[11px]">Track every offer</span>
+        </div>
+        {offers.length ? (
+          <ul className="mb-3 space-y-2">
+            {offers.map((offer) => (
+              <li key={offer.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{offer.company}{offer.role ? ` — ${offer.role}` : ""}</p>
+                  <p className="muted text-[11px]">{offer.ctc || "CTC not set"}{offer.offer_date ? ` · ${formatShortDate(offer.offer_date)}` : ""}</p>
+                </div>
+                <select
+                  className="input w-auto px-2 py-1 text-[11px]"
+                  value={offer.status}
+                  onChange={(event) => void patchOffer(offer, { status: event.target.value })}
+                  aria-label="Offer status"
+                >
+                  {["Pending", "Accepted", "Declined", "Negotiating"].map((status) => (
+                    <option key={status}>{status}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="icon-btn h-7 w-7 hover:text-rose-500"
+                  aria-label={`Delete offer from ${offer.company}`}
+                  onClick={() => void api.delete(`/career/offers/${offer.id}`).then(() => offersState.reload())}
+                >
+                  <Icon name="trash" size={13} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted mb-3 text-sm">No offers tracked yet.</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <input className="input min-w-[120px] flex-1" value={company} onChange={(event) => setCompany(event.target.value)} placeholder="Company" />
+          <input className="input min-w-[110px] flex-1" value={role} onChange={(event) => setRole(event.target.value)} placeholder="Role" />
+          <input className="input w-[110px]" value={ctc} onChange={(event) => setCtc(event.target.value)} placeholder="CTC (e.g. 12 LPA)" />
+          <select className="input w-auto" value={offerStatus} onChange={(event) => setOfferStatus(event.target.value as Offer["status"])} aria-label="Offer status">
+            {["Pending", "Accepted", "Declined", "Negotiating"].map((status) => (
+              <option key={status}>{status}</option>
+            ))}
+          </select>
+          <button type="button" className="btn-primary px-3 text-xs" disabled={!company.trim()} onClick={() => void addOffer()}>
+            <Icon name="plus" size={13} /> Add
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function CareerPage() {
   const toast = useToast();
   const [tab, setTab] = useState<"jobs" | "interviews">("jobs");
@@ -429,6 +604,8 @@ export function CareerPage() {
         <StatCard label="Interviews" value={summary?.upcoming_interviews ?? "—"} hint="upcoming" icon="calendar" />
         <StatCard label="Offers" value={summary?.offers ?? "—"} hint={summary ? `${summary.conversion_rate}% conversion` : undefined} icon="check" tone="success" />
       </div>
+
+      <ResumesOffersSection />
 
       <Tabs
         items={[

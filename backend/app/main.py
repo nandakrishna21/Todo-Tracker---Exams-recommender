@@ -20,6 +20,7 @@ from .routers import (
     goals,
     habits,
     notes,
+    push,
     reviews,
     routines,
     settings as settings_router,
@@ -108,6 +109,7 @@ for router in [
     analytics.router,
     reviews.router,
     timeline.router,
+    push.router,
     ai.router,
     settings_router.router,
 ]:

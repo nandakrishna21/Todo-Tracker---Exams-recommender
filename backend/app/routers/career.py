@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -15,7 +17,7 @@ from ..constants import (
 )
 from ..database import get_db
 from ..deps import get_current_user, owned_or_404, user_today
-from ..models import Interview, InterviewNote, JobApplication, Task, User
+from ..models import Interview, InterviewNote, JobApplication, Offer, ResumeVersion, Task, User
 from ..schemas import InterviewCreate, InterviewNoteIn, InterviewUpdate, JobCreate, JobUpdate
 from ..serializers import interview_dict, job_dict
 
@@ -281,3 +283,182 @@ def add_interview_note(
     db.commit()
     db.refresh(note)
     return {"id": note.id, "content": note.content, "created_at": note.created_at}
+
+
+
+class ResumeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    link: str = ""
+    notes: str = ""
+    is_default: bool = False
+
+
+class ResumeUpdate(BaseModel):
+    name: Optional[str] = None
+    link: Optional[str] = None
+    notes: Optional[str] = None
+    is_default: Optional[bool] = None
+
+
+class OfferIn(BaseModel):
+    company: str = Field(min_length=1, max_length=200)
+    role: str = ""
+    ctc: str = ""
+    location: str = ""
+    offer_date: Optional[date] = None
+    status: Literal["Pending", "Accepted", "Declined", "Negotiating"] = "Pending"
+    notes: str = ""
+
+
+class OfferUpdate(BaseModel):
+    company: Optional[str] = None
+    role: Optional[str] = None
+    ctc: Optional[str] = None
+    location: Optional[str] = None
+    offer_date: Optional[date] = None
+    status: Optional[Literal["Pending", "Accepted", "Declined", "Negotiating"]] = None
+    notes: Optional[str] = None
+
+
+def _resume_dict(row: ResumeVersion) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "link": row.link,
+        "notes": row.notes,
+        "is_default": row.is_default,
+        "updated_at": row.updated_at,
+    }
+
+
+def _offer_dict(row: Offer) -> dict:
+    return {
+        "id": row.id,
+        "company": row.company,
+        "role": row.role,
+        "ctc": row.ctc,
+        "location": row.location,
+        "offer_date": row.offer_date,
+        "status": row.status,
+        "notes": row.notes,
+        "updated_at": row.updated_at,
+    }
+
+
+@router.get("/resumes")
+def list_resumes(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(ResumeVersion)
+        .filter(ResumeVersion.user_id == user.id)
+        .order_by(ResumeVersion.is_default.desc(), ResumeVersion.updated_at.desc())
+        .all()
+    )
+    return {"items": [_resume_dict(row) for row in rows]}
+
+
+@router.post("/resumes", status_code=201)
+def create_resume(
+    data: ResumeIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if data.is_default:
+        db.query(ResumeVersion).filter(ResumeVersion.user_id == user.id).update(
+            {"is_default": False}
+        )
+    resume = ResumeVersion(
+        user_id=user.id,
+        name=data.name.strip(),
+        link=data.link.strip(),
+        notes=data.notes,
+        is_default=data.is_default,
+    )
+    db.add(resume)
+    db.commit()
+    db.refresh(resume)
+    return _resume_dict(resume)
+
+
+@router.patch("/resumes/{resume_id}")
+def update_resume(
+    resume_id: int,
+    data: ResumeUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = owned_or_404(db, ResumeVersion, resume_id, user, "Resume")
+    if data.is_default:
+        db.query(ResumeVersion).filter(
+            ResumeVersion.user_id == user.id, ResumeVersion.id != resume.id
+        ).update({"is_default": False})
+    for field in ("name", "link", "notes", "is_default"):
+        value = getattr(data, field)
+        if value is not None:
+            setattr(resume, field, value)
+    db.commit()
+    db.refresh(resume)
+    return _resume_dict(resume)
+
+
+@router.delete("/resumes/{resume_id}")
+def delete_resume(
+    resume_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = owned_or_404(db, ResumeVersion, resume_id, user, "Resume")
+    db.delete(resume)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/offers")
+def list_offers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (
+        db.query(Offer)
+        .filter(Offer.user_id == user.id)
+        .order_by(Offer.offer_date.desc().nullslast(), Offer.id.desc())
+        .all()
+    )
+    return {"items": [_offer_dict(row) for row in rows]}
+
+
+@router.post("/offers", status_code=201)
+def create_offer(
+    data: OfferIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    offer = Offer(user_id=user.id, **data.model_dump())
+    db.add(offer)
+    db.commit()
+    db.refresh(offer)
+    return _offer_dict(offer)
+
+
+@router.patch("/offers/{offer_id}")
+def update_offer(
+    offer_id: int,
+    data: OfferUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    offer = owned_or_404(db, Offer, offer_id, user, "Offer")
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(offer, field, value)
+    db.commit()
+    db.refresh(offer)
+    return _offer_dict(offer)
+
+
+@router.delete("/offers/{offer_id}")
+def delete_offer(
+    offer_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    offer = owned_or_404(db, Offer, offer_id, user, "Offer")
+    db.delete(offer)
+    db.commit()
+    return {"ok": True}
+

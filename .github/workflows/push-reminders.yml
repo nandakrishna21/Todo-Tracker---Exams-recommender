@@ -1,0 +1,16 @@
+name: Push reminders
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake backend and deliver due push reminders
+        run: |
+          curl -fsS --max-time 150 -X POST \
+            "${{ vars.API_BASE_URL || 'https://lifeos-api-x3bf.onrender.com' }}/api/push/cron" \
+            -H "x-cron-secret: ${{ secrets.PUSH_CRON_SECRET }}"

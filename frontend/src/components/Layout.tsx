@@ -5,12 +5,12 @@ import { useTheme, type ThemeMode } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
 import { flushQueue, queueLength } from "../lib/offline";
-import type { Reminder } from "../lib/types";
+import type { AgentRunResult, Reminder, TimelineList } from "../lib/types";
 import { useInstallPrompt } from "../lib/useInstallPrompt";
 import { cn, initials, todayISO } from "../lib/utils";
 import { Icon, Logo } from "./Icon";
 import { InstallBanner } from "./InstallBanner";
-import { SheetHeader } from "./ui";
+import { Modal, SheetHeader, Spinner } from "./ui";
 
 const mainNav = [
   { to: "/", label: "Home", icon: "home" },
@@ -140,6 +140,12 @@ export function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [timelineUnread, setTimelineUnread] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickDueToday, setQuickDueToday] = useState(true);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [stale, setStale] = useState(false);
   const [queued, setQueued] = useState(queueLength);
@@ -175,6 +181,92 @@ export function Layout() {
   useEffect(() => {
     setMoreOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadUnread = async () => {
+      if (!navigator.onLine) return;
+      try {
+        const data = await api.get<TimelineList>("/timeline?status=unread&limit=1", false);
+        if (!cancelled) setTimelineUnread(data.unread);
+      } catch {
+        /* ignore */
+      }
+    };
+    void loadUnread();
+    const timer = window.setInterval(loadUnread, 5 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [location.pathname, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || !navigator.onLine) return;
+    const key = "lifeos:agent:last-run";
+    const today = todayISO();
+    if (localStorage.getItem(key) === today) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await api.post<AgentRunResult>("/ai/agent/run", {});
+        if (cancelled) return;
+        localStorage.setItem(key, today);
+        if (result.count > 0) {
+          push("info", `Vani prepared ${result.count} proposal(s) for your review`);
+        }
+      } catch {
+        /* silent daily check */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (event.key === "?" && !typing) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      } else if ((event.key === "n" || event.key === "N") && !typing && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        setQuickOpen(true);
+      } else if (event.key === "/" && !typing) {
+        const input = document.querySelector<HTMLInputElement>("[data-search]");
+        if (input) {
+          event.preventDefault();
+          input.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const submitQuickTask = async () => {
+    const title = quickTitle.trim();
+    if (!title) return;
+    setQuickBusy(true);
+    try {
+      await api.post("/tasks", {
+        title,
+        priority: "Medium",
+        category: "Personal",
+        due_date: quickDueToday ? todayISO() : null,
+      });
+      push("success", "Task added");
+      setQuickTitle("");
+      setQuickOpen(false);
+    } catch {
+      push("error", "Could not add task");
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   const currentTitle = useMemo(() => {
     if (location.pathname.startsWith("/exams/")) return "Exam details";
@@ -215,7 +307,7 @@ export function Layout() {
     <div className="min-h-screen">
       <ReminderWatcher />
 
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-[var(--border)] bg-[var(--surface)]/85 backdrop-blur lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[260px] flex-col border-r border-[var(--border)] bg-[var(--surface)]/85 backdrop-blur print:hidden lg:flex">
         <div className="flex items-center gap-2.5 px-5 py-5">
           <Logo size={38} />
           <div>
@@ -228,6 +320,11 @@ export function Layout() {
             <NavLink key={item.to} to={item.to} end={item.to === "/"} className={navClass}>
               <Icon name={item.icon} size={19} />
               {item.label}
+              {item.to === "/timeline" && timelineUnread > 0 && (
+                <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  {timelineUnread > 99 ? "99+" : timelineUnread}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -267,7 +364,7 @@ export function Layout() {
       </aside>
 
       <div className="lg:pl-[260px]">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/85 px-4 py-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/85 px-4 py-3 backdrop-blur print:hidden lg:hidden">
           <div className="flex items-center gap-2.5">
             <Logo size={32} />
             <div>
@@ -292,7 +389,7 @@ export function Layout() {
           </div>
         </header>
 
-        <div className="mx-auto w-full max-w-6xl space-y-2 px-4 pt-3 sm:px-6">
+        <div className="mx-auto w-full max-w-6xl space-y-2 px-4 pt-3 print:hidden sm:px-6">
           <InstallBanner />
           {!online && (
             <div className="flex items-center gap-2 rounded-xl border border-amber-300/50 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -323,7 +420,7 @@ export function Layout() {
         </main>
       </div>
 
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur lg:hidden">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur print:hidden lg:hidden">
         <div className="mx-auto grid max-w-lg grid-cols-5">
           {bottomNav.map((item) => (
             <NavLink
@@ -345,12 +442,17 @@ export function Layout() {
             type="button"
             onClick={() => setMoreOpen(true)}
             className={cn(
-              "flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-semibold transition",
+              "relative flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-semibold transition",
               moreOpen ? "text-[var(--primary)]" : "text-[var(--muted)]",
             )}
           >
             <Icon name="more" size={20} />
             More
+            {timelineUnread > 0 && (
+              <span className="absolute right-1/2 top-1.5 flex h-4 min-w-4 translate-x-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
+                {timelineUnread > 99 ? "99" : timelineUnread}
+              </span>
+            )}
           </button>
         </div>
       </nav>
@@ -371,7 +473,7 @@ export function Layout() {
                   to={item.to}
                   className={({ isActive }) =>
                     cn(
-                      "flex flex-col items-center gap-2 rounded-2xl border p-3 text-center text-xs font-semibold",
+                      "relative flex flex-col items-center gap-2 rounded-2xl border p-3 text-center text-xs font-semibold",
                       isActive
                         ? "border-transparent bg-[var(--primary-soft)] text-[var(--primary)]"
                         : "border-[var(--border)] bg-[var(--card)]",
@@ -380,6 +482,11 @@ export function Layout() {
                 >
                   <Icon name={item.icon} size={21} />
                   {item.label}
+                  {item.to === "/timeline" && timelineUnread > 0 && (
+                    <span className="absolute right-2 top-2 rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                      {timelineUnread > 99 ? "99+" : timelineUnread}
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </div>
@@ -432,6 +539,80 @@ export function Layout() {
           </div>
         </div>
       )}
+
+      <button
+        type="button"
+        className="btn-primary fixed bottom-20 right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full p-0 shadow-lg print:hidden lg:hidden"
+        onClick={() => setQuickOpen(true)}
+        aria-label="Quick add task"
+      >
+        <Icon name="plus" size={22} />
+      </button>
+
+      {quickOpen && (
+        <Modal
+          open
+          onClose={() => setQuickOpen(false)}
+          title="Quick add task"
+          subtitle="Due today by default — fine-tune it in Tasks."
+          footer={
+            <>
+              <button type="button" className="btn-secondary" onClick={() => setQuickOpen(false)}>Cancel</button>
+              <button type="button" className="btn-primary" disabled={quickBusy || !quickTitle.trim()} onClick={() => void submitQuickTask()}>
+                {quickBusy ? <Spinner size={14} /> : <Icon name="check" size={14} />} Add task
+              </button>
+            </>
+          }
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitQuickTask();
+            }}
+          >
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-[var(--muted)]">What needs to be done?</span>
+              <input
+                className="input"
+                autoFocus
+                value={quickTitle}
+                onChange={(event) => setQuickTitle(event.target.value)}
+                placeholder="e.g. Revise reasoning for 30 minutes"
+              />
+            </label>
+            <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={quickDueToday}
+                onChange={(event) => setQuickDueToday(event.target.checked)}
+                className="h-4 w-4 accent-[var(--primary)]"
+              />
+              Due today
+            </label>
+          </form>
+        </Modal>
+      )}
+
+      <Modal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        title="Keyboard shortcuts"
+        footer={<button type="button" className="btn-secondary" onClick={() => setShortcutsOpen(false)}>Close</button>}
+      >
+        <ul className="space-y-2 text-sm">
+          {[
+            ["?", "Show this shortcuts list"],
+            ["N", "Quick add a task"],
+            ["/", "Focus the search box on this page"],
+            ["Esc", "Close dialogs"],
+          ].map(([key, description]) => (
+            <li key={key} className="flex items-center justify-between gap-3">
+              <span className="muted">{description}</span>
+              <kbd className="rounded-md border border-[var(--border)] bg-[var(--card-soft)] px-2 py-0.5 font-mono text-xs font-semibold">{key}</kbd>
+            </li>
+          ))}
+        </ul>
+      </Modal>
     </div>
   );
 }

@@ -56,12 +56,17 @@ export function ReviewPage() {
         title="Review"
         subtitle={`${data.start} → ${data.end}`}
         actions={
-          <Tabs
-            items={[{ value: "week", label: "This week" }, { value: "month", label: "This month" }]}
-            value={period}
-            onChange={setPeriod}
-            className="w-full sm:w-[230px]"
-          />
+          <div className="flex items-center gap-2">
+            <Tabs
+              items={[{ value: "week", label: "This week" }, { value: "month", label: "This month" }]}
+              value={period}
+              onChange={setPeriod}
+              className="w-[200px] sm:w-[230px]"
+            />
+            <button type="button" className="icon-btn h-9 w-9 print:hidden" onClick={() => window.print()} aria-label="Print review">
+              <Icon name="download" size={16} />
+            </button>
+          </div>
         }
       />
 

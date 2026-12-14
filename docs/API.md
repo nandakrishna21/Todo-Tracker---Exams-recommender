@@ -128,11 +128,52 @@ Reviews return period totals plus a comparison window: tasks (completed/created/
 | POST | `/timeline` (manual entry) |
 | PATCH / DELETE | `/timeline/{entry_id}` |
 | POST | `/timeline/{entry_id}/task` (convert to task) |
+| POST | `/timeline/{entry_id}/job` (convert to job application) |
 | GET / POST | `/timeline/channels` |
 | PATCH / DELETE | `/timeline/channels/{channel_row_id}` |
 | POST | `/timeline/refresh?force=` |
 
-Follow YouTube job-update channels by URL, `@handle` or channel ID. Channels default to keyword filtering (job, vacancy, notification, result, admit card, syllabus, …) and can switch to every video. Refresh pulls each channel's RSS feed (`youtube.com/feeds/videos.xml`) and caches results for 30 minutes unless `force=true`; identical videos are never duplicated.
+Follow YouTube job-update channels by URL, `@handle` or channel ID. Channels default to keyword filtering (job, vacancy, notification, result, admit card, syllabus, …) and can switch to every video. Refresh pulls each channel's RSS feed (`youtube.com/feeds/videos.xml`) and caches results for 30 minutes unless `force=true`; identical videos are never duplicated. The web UI also auto-refreshes once per visit (server-side cache still applies) and shows unread counts in the navigation.
+
+## Push notifications
+
+| Method | Path |
+| --- | --- |
+| GET | `/push/vapid-key` |
+| GET | `/push/status` |
+| POST | `/push/subscribe` |
+| POST | `/push/unsubscribe` |
+| POST | `/push/cron` (`x-cron-secret` header) |
+
+Server-side Web Push (VAPID). Generate keys with `backend/scripts/generate_vapid.py`, set `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY` and `PUSH_CRON_SECRET` on the server, and add `PUSH_CRON_SECRET` as a GitHub Actions secret. The scheduled workflow (`.github/workflows/push-reminders.yml`) posts to `/push/cron` every 15 minutes; deliveries are deduplicated per reminder per day. Without VAPID keys the endpoints report `configured: false` and nothing is sent.
+
+## Calendar feed
+
+| Method | Path |
+| --- | --- |
+| GET | `/calendar/feed-link` (authenticated; returns a signed ICS URL) |
+| GET | `/calendar/feed/{token}.ics` (public, token-authenticated) |
+
+Returns the next 180 days (plus the last 30) of tasks, exams, interviews and events as an iCalendar feed for Google/Apple Calendar subscriptions.
+
+## Career extras
+
+| Method | Path |
+| --- | --- |
+| GET / POST | `/career/resumes` |
+| PATCH / DELETE | `/career/resumes/{resume_id}` |
+| GET / POST | `/career/offers` |
+| PATCH / DELETE | `/career/offers/{offer_id}` |
+
+Resume versions (one can be the default) and offer/CTC tracking (Pending → Accepted/Declined/Negotiating).
+
+## Exams extras
+
+| Method | Path |
+| --- | --- |
+| GET | `/exams/revision-queue?limit=10` |
+
+Incomplete topics ranked weakest first (Needs Revision → Learning → Practiced → Not Started, then priority and completion), with exam countdowns — the spaced-repetition queue shown on the Exams page.
 
 ## AI
 
