@@ -29,6 +29,9 @@ app = FastAPI(
     title="LifeOS API",
     description="Personal productivity, exam and career management API.",
     version="1.0.0",
+    docs_url=None if settings.environment.lower() in {"production", "prod"} else "/docs",
+    redoc_url=None if settings.environment.lower() in {"production", "prod"} else "/redoc",
+    openapi_url=None if settings.environment.lower() in {"production", "prod"} else "/openapi.json",
 )
 
 app.add_middleware(
@@ -38,6 +41,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+DEFAULT_SECRET_KEY = "dev-only-change-me-please-32-characters"
+IS_PRODUCTION = settings.environment.lower() in {"production", "prod"}
+
+if IS_PRODUCTION and (settings.secret_key == DEFAULT_SECRET_KEY or len(settings.secret_key) < 32):
+    raise RuntimeError("SECRET_KEY must be set to a long random value in production")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if IS_PRODUCTION:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSRF_EXEMPT = {"/api/auth/login", "/api/auth/register"}
@@ -89,6 +111,22 @@ for router in [
 
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+def _safe_static_file(full_path: str) -> Path | None:
+    """Resolve a file inside the built frontend bundle, rejecting traversal."""
+    if not full_path:
+        return None
+    try:
+        root = FRONTEND_DIST.resolve()
+        candidate = (root / full_path.lstrip("/\\")).resolve()
+    except (OSError, ValueError):
+        return None
+    if candidate.is_file() and candidate.is_relative_to(root):
+        return candidate
+    return None
+
+
 if FRONTEND_DIST.exists():
     assets_dir = FRONTEND_DIST / "assets"
     if assets_dir.exists():
@@ -98,7 +136,7 @@ if FRONTEND_DIST.exists():
     def spa_fallback(full_path: str):
         if full_path.startswith("api/"):
             return JSONResponse(status_code=404, content={"detail": "Not found"})
-        candidate = FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
+        candidate = _safe_static_file(full_path)
+        if candidate is not None:
             return FileResponse(candidate)
         return FileResponse(FRONTEND_DIST / "index.html")
