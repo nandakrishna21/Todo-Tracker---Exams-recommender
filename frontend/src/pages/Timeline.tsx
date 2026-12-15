@@ -70,17 +70,25 @@ export function TimelinePage() {
 
   const channels = channelsState.data?.items ?? [];
 
+  const silentRefresh = async () => {
+    try {
+      await api.post<{ added: number }>("/timeline/refresh", {});
+      reload();
+    } catch {
+      /* silent auto-refresh */
+    }
+  };
+
   useEffect(() => {
-    if (autoRefreshed.current || !channels.length) return;
-    autoRefreshed.current = true;
-    void (async () => {
-      try {
-        await api.post<{ added: number }>("/timeline/refresh", {});
-        reload();
-      } catch {
-        /* silent auto-refresh */
-      }
-    })();
+    if (!channels.length) return;
+    if (!autoRefreshed.current) {
+      autoRefreshed.current = true;
+      void silentRefresh();
+    }
+    // Re-check YouTube feeds every 15 minutes while this page is open,
+    // so new uploads appear without a manual refresh (server caches 30 min).
+    const timer = window.setInterval(() => void silentRefresh(), 15 * 60_000);
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channels.length]);
 
