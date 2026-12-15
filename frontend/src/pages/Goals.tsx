@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Icon } from "../components/Icon";
 import {
   ConfirmDialog,
+  DetailRow,
   EmptyState,
   ErrorState,
   Field,
@@ -149,10 +150,87 @@ function GoalForm({ goal, onClose, onSaved }: { goal: Goal | "new"; onClose: () 
   );
 }
 
+function GoalDetailModal({
+  goal,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  goal: Goal;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={goal.title}
+      subtitle={goal.description || "No description yet."}
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      <div className="mb-3 flex items-center gap-3">
+        <Ring value={goal.progress_percentage} size={64} stroke={7}>
+          <span className="text-xs font-bold">{goal.progress_percentage}%</span>
+        </Ring>
+        <div className="min-w-0 flex-1">
+          <ProgressBar value={goal.progress_percentage} />
+          <p className="muted mt-1 text-[11px]">
+            {goal.milestones.filter((m) => m.is_done).length}/{goal.milestones.length} milestones done
+          </p>
+        </div>
+      </div>
+      <div>
+        <DetailRow label="Category">{goal.category}</DetailRow>
+        <DetailRow label="Status">{goal.status}</DetailRow>
+        <DetailRow label="Started">{goal.start_date ? formatShortDate(goal.start_date) : "—"}</DetailRow>
+        <DetailRow label="Target date">{goal.target_date ? formatShortDate(goal.target_date) : "Not set"}</DetailRow>
+      </div>
+      {goal.description && (
+        <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{goal.description}</p>
+      )}
+      {goal.notes && (
+        <div className="mt-3 rounded-xl bg-[var(--card-soft)] p-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Notes</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{goal.notes}</p>
+        </div>
+      )}
+      {goal.milestones.length > 0 && (
+        <div className="mt-3">
+          <p className="muted mb-1.5 text-[11px] font-bold uppercase tracking-wide">Milestones</p>
+          <ul className="space-y-1">
+            {goal.milestones.map((milestone) => (
+              <li key={milestone.id} className="flex items-center gap-2 text-sm">
+                <Icon
+                  name={milestone.is_done ? "check-circle" : "circle"}
+                  size={15}
+                  className={milestone.is_done ? "text-emerald-500" : "text-[var(--muted)]"}
+                />
+                <span className={cn("min-w-0 flex-1", milestone.is_done && "line-through opacity-60")}>{milestone.title}</span>
+                {milestone.target_date && <span className="muted text-[11px]">{formatShortDate(milestone.target_date)}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function GoalsPage() {
   const toast = useToast();
   const [statusFilter, setStatusFilter] = useState("Active");
   const [form, setForm] = useState<Goal | "new" | null>(null);
+  const [detailGoal, setDetailGoal] = useState<Goal | null>(null);
   const [deleting, setDeleting] = useState<Goal | null>(null);
   const [milestoneDrafts, setMilestoneDrafts] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<number | null>(null);
@@ -252,7 +330,9 @@ export function GoalsPage() {
                 </Ring>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-1">
-                    <p className="text-sm font-bold leading-tight">{goal.title}</p>
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setDetailGoal(goal)}>
+                      <p className="text-sm font-bold leading-tight">{goal.title}</p>
+                    </button>
                     <div className="flex shrink-0 gap-0.5">
                       <button type="button" className="icon-btn h-7 w-7" onClick={() => setForm(goal)} aria-label="Edit goal"><Icon name="edit" size={13} /></button>
                       <button type="button" className="icon-btn h-7 w-7 hover:text-rose-500" onClick={() => setDeleting(goal)} aria-label="Delete goal"><Icon name="trash" size={13} /></button>
@@ -307,6 +387,14 @@ export function GoalsPage() {
       )}
 
       {form && <GoalForm goal={form} onClose={() => setForm(null)} onSaved={reload} />}
+      {detailGoal && (
+        <GoalDetailModal
+          goal={detailGoal}
+          onClose={() => setDetailGoal(null)}
+          onEdit={() => { setDetailGoal(null); setForm(detailGoal); }}
+          onDelete={() => { setDetailGoal(null); setDeleting(detailGoal); }}
+        />
+      )}
       <ConfirmDialog open={Boolean(deleting)} title="Delete goal?" message={`"${deleting?.title ?? ""}" and its milestones will be removed.`} onClose={() => setDeleting(null)} onConfirm={() => void removeGoal()} />
     </div>
   );

@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import { Markdown } from "../components/Markdown";
 import {
   ConfirmDialog,
+  DetailRow,
   EmptyState,
   ErrorState,
   Field,
@@ -205,6 +206,54 @@ function JournalTab() {
   );
 }
 
+function NoteDetailModal({
+  note,
+  onClose,
+  onEdit,
+  onDelete,
+  onTogglePin,
+}: {
+  note: Note;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onTogglePin: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={note.title}
+      subtitle={`${note.category}${note.is_pinned ? " · Pinned" : ""}`}
+      wide
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-secondary" onClick={onTogglePin}>
+            <Icon name="pin" size={14} /> {note.is_pinned ? "Unpin" : "Pin"}
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      <div className="mb-3">
+        <DetailRow label="Category">{note.category}</DetailRow>
+        {note.tags.length > 0 && <DetailRow label="Tags">{note.tags.map((tag) => `#${tag}`).join(" ")}</DetailRow>}
+        <DetailRow label="Updated">{formatDateTime(note.updated_at)}</DetailRow>
+      </div>
+      {note.content ? (
+        <Markdown content={note.content} />
+      ) : (
+        <p className="muted text-sm">This note is empty.</p>
+      )}
+    </Modal>
+  );
+}
+
 export function NotesPage() {
   const toast = useToast();
   const [tab, setTab] = useState<"notes" | "journal">("notes");
@@ -212,6 +261,7 @@ export function NotesPage() {
   const [debounced, setDebounced] = useState("");
   const [category, setCategory] = useState("");
   const [editing, setEditing] = useState<Note | "new" | null>(null);
+  const [detailNote, setDetailNote] = useState<Note | null>(null);
   const [deleting, setDeleting] = useState<Note | null>(null);
 
   useEffect(() => {
@@ -294,7 +344,7 @@ export function NotesPage() {
               {notes.map((note) => (
                 <div key={note.id} className="card flex flex-col p-3.5">
                   <div className="flex items-start justify-between gap-2">
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(note)}>
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setDetailNote(note)}>
                       <p className="truncate text-sm font-bold">{note.title}</p>
                     </button>
                     <div className="flex shrink-0 items-center gap-0.5">
@@ -306,7 +356,7 @@ export function NotesPage() {
                       </button>
                     </div>
                   </div>
-                  <button type="button" className="mt-1 line-clamp-4 flex-1 text-left text-xs leading-relaxed text-[var(--muted)]" onClick={() => setEditing(note)}>
+                  <button type="button" className="mt-1 line-clamp-4 flex-1 text-left text-xs leading-relaxed text-[var(--muted)]" onClick={() => setDetailNote(note)}>
                     {note.content || "Empty note"}
                   </button>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -322,6 +372,15 @@ export function NotesPage() {
       )}
 
       {editing && <NoteForm note={editing} onClose={() => setEditing(null)} onSaved={reload} />}
+      {detailNote && (
+        <NoteDetailModal
+          note={detailNote}
+          onClose={() => setDetailNote(null)}
+          onEdit={() => { setDetailNote(null); setEditing(detailNote); }}
+          onDelete={() => { setDetailNote(null); setDeleting(detailNote); }}
+          onTogglePin={() => void togglePin(detailNote).then(() => setDetailNote(null))}
+        />
+      )}
       <ConfirmDialog open={Boolean(deleting)} title="Delete note?" message={`"${deleting?.title ?? ""}" will be removed permanently.`} onClose={() => setDeleting(null)} onConfirm={() => void remove()} />
     </div>
   );

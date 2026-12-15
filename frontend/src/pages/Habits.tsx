@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import { HabitHeatmap } from "../components/HabitHeatmap";
 import {
   ConfirmDialog,
+  DetailRow,
   EmptyState,
   ErrorState,
   Field,
@@ -19,7 +20,7 @@ import { useToast } from "../context/ToastContext";
 import { api } from "../lib/api";
 import type { Habit, HabitHistory, HabitList, Routine, TodayRoutine } from "../lib/types";
 import { useApi } from "../lib/useApi";
-import { addDays, cn, formatTime12, todayISO, weekdayName } from "../lib/utils";
+import { addDays, cn, formatDateTime, formatShortDate, formatTime12, todayISO, weekdayName } from "../lib/utils";
 
 const HABIT_CATEGORIES = ["Personal", "Health", "Fitness", "Learning", "Career", "Finance", "Other"];
 const HABIT_ICONS = [
@@ -160,6 +161,118 @@ function HabitForm({ habit, onClose, onSaved }: { habit: Habit | "new"; onClose:
   );
 }
 
+function HabitDetailModal({
+  habit,
+  onClose,
+  onEdit,
+  onDelete,
+  onHistory,
+}: {
+  habit: Habit;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onHistory: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={habit.name}
+      subtitle={habit.description || "No description yet."}
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-secondary" onClick={onHistory}>
+            <Icon name="calendar" size={14} /> History
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      <div>
+        <DetailRow label="Category">{habit.category}</DetailRow>
+        <DetailRow label="Frequency">
+          {habit.frequency === "daily" ? "Every day" : `${habit.target_per_week}× per week`}
+        </DetailRow>
+        <DetailRow label="Preferred time">
+          {habit.preferred_time ? formatTime12(habit.preferred_time.slice(0, 5)) : "—"}
+        </DetailRow>
+        <DetailRow label="Reminder">
+          {habit.reminder_at ? formatDateTime(habit.reminder_at) : "Not set"}
+        </DetailRow>
+        <DetailRow label="Started">{formatShortDate(habit.start_date)}</DetailRow>
+        <DetailRow label="Status">
+          {habit.stats.paused
+            ? `Paused until ${habit.paused_until ? formatShortDate(habit.paused_until) : ""}`
+            : habit.is_active
+              ? "Active"
+              : "Inactive"}
+        </DetailRow>
+        <DetailRow label="Current streak">{habit.stats.current_streak} day(s)</DetailRow>
+        <DetailRow label="Longest streak">{habit.stats.longest_streak} day(s)</DetailRow>
+        <DetailRow label="Last 30 days">{habit.stats.completion_percent_30d}%</DetailRow>
+        <DetailRow label="This week">
+          {habit.stats.weekly_completed} done · {habit.stats.weekly_percent}%
+        </DetailRow>
+        <DetailRow label="Today">{habit.stats.today_status || "Not logged yet"}</DetailRow>
+      </div>
+    </Modal>
+  );
+}
+
+function RoutineDetailModal({
+  routine,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  routine: Routine;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={routine.name}
+      subtitle={routine.description || "No description yet."}
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      <div>
+        <DetailRow label="Schedule">{routine.weekdays.map(weekdayName).join(", ") || "Every day"}</DetailRow>
+        <DetailRow label="Status">{routine.is_active ? "Active" : "Inactive"}</DetailRow>
+        <DetailRow label="Activities">{routine.activities.length}</DetailRow>
+      </div>
+      <div className="mt-3 space-y-1.5">
+        {routine.activities.map((activity) => (
+          <div key={activity.id} className="flex items-center gap-2.5 rounded-xl bg-[var(--card-soft)] px-3 py-2 text-sm">
+            <span className="muted w-[110px] shrink-0 text-xs font-semibold">
+              {formatTime12(activity.start_time.slice(0, 5))} – {formatTime12(activity.end_time.slice(0, 5))}
+            </span>
+            <span className="min-w-0 flex-1 font-medium">{activity.title}</span>
+          </div>
+        ))}
+        {routine.activities.length === 0 && <p className="muted text-sm">No activities in this routine yet.</p>}
+      </div>
+    </Modal>
+  );
+}
+
 function HabitCard({
   habit,
   selectedDate,
@@ -167,6 +280,7 @@ function HabitCard({
   onDelete,
   onLog,
   onHistory,
+  onDetail,
   busy,
 }: {
   habit: Habit;
@@ -175,6 +289,7 @@ function HabitCard({
   onDelete: () => void;
   onLog: (status: string) => void;
   onHistory: () => void;
+  onDetail: () => void;
   busy: string | null;
 }) {
   const logMap = new Map(habit.logs.map((log) => [log.date, log.status]));
@@ -185,19 +300,25 @@ function HabitCard({
   return (
     <div className={cn("card p-3.5", !habit.is_active && "opacity-60")}>
       <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]">
-          <Icon name={habitIcon(habit.icon)} size={19} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p className="truncate text-sm font-semibold">{habit.name}</p>
-            {habit.stats.current_streak > 0 && (
-              <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-amber-500">
-                <Icon name="flame" size={12} /> {habit.stats.current_streak}
-              </span>
-            )}
-          </div>
-          <p className="muted text-[11px]">
+        <div
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
+          onClick={onDetail}
+          role="button"
+          aria-label={`View ${habit.name} details`}
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary-soft)] text-[var(--primary)]">
+            <Icon name={habitIcon(habit.icon)} size={19} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-sm font-semibold">{habit.name}</p>
+              {habit.stats.current_streak > 0 && (
+                <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-amber-500">
+                  <Icon name="flame" size={12} /> {habit.stats.current_streak}
+                </span>
+              )}
+            </div>
+            <p className="muted text-[11px]">
             {habit.stats.paused ? "Paused · " : ""}
             {habit.category} · {habit.frequency === "daily" ? "Every day" : `${habit.target_per_week}× / week`}
             {habit.preferred_time ? ` · ${formatTime12(habit.preferred_time.slice(0, 5))}` : ""}
@@ -218,7 +339,8 @@ function HabitCard({
                 <button
                   type="button"
                   className="chip px-1.5 py-0 text-[10px] font-semibold text-[var(--primary)]"
-                  onClick={() => {
+                  onClick={(event) => {
+                    event.stopPropagation();
                     const text = `${habit.name}: ${habit.stats.current_streak}-day streak (best ${habit.stats.longest_streak}) — LifeOS`;
                     void navigator.clipboard?.writeText(text).catch(() => undefined);
                   }}
@@ -228,6 +350,7 @@ function HabitCard({
               </div>
             );
           })()}
+          </div>
         </div>
         <div className="flex shrink-0 gap-1">
           <button type="button" className="icon-btn h-8 w-8" onClick={onHistory} aria-label="View habit history"><Icon name="calendar" size={14} /></button>
@@ -546,6 +669,8 @@ export function HabitsPage() {
   const [routineForm, setRoutineForm] = useState<Routine | "new" | null>(null);
   const [deletingHabit, setDeletingHabit] = useState<Habit | null>(null);
   const [historyHabit, setHistoryHabit] = useState<Habit | null>(null);
+  const [detailHabit, setDetailHabit] = useState<Habit | null>(null);
+  const [detailRoutine, setDetailRoutine] = useState<Routine | null>(null);
   const [deletingRoutine, setDeletingRoutine] = useState<Routine | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -686,6 +811,7 @@ export function HabitsPage() {
                   onEdit={() => setHabitForm(habit)}
                   onDelete={() => setDeletingHabit(habit)}
                   onHistory={() => setHistoryHabit(habit)}
+                  onDetail={() => setDetailHabit(habit)}
                   onLog={(status) => void logHabit(habit, status)}
                 />
               ))}
@@ -735,15 +861,19 @@ export function HabitsPage() {
           ) : (
             <div className="grid gap-2.5 md:grid-cols-2">
               {routines.map((routine) => (
-                <div key={routine.id} className={cn("card p-4", !routine.is_active && "opacity-60")}>
+                <div
+                  key={routine.id}
+                  className={cn("card cursor-pointer p-4", !routine.is_active && "opacity-60")}
+                  onClick={() => setDetailRoutine(routine)}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold">{routine.name}</p>
                       <p className="muted text-xs">{routine.activities.length} activities · {routine.weekdays.map(weekdayName).join(", ")}</p>
                     </div>
                     <div className="flex shrink-0 gap-1">
-                      <button type="button" className="icon-btn h-8 w-8" onClick={() => setRoutineForm(routine)} aria-label="Edit routine"><Icon name="edit" size={14} /></button>
-                      <button type="button" className="icon-btn h-8 w-8 hover:text-rose-500" onClick={() => setDeletingRoutine(routine)} aria-label="Delete routine"><Icon name="trash" size={14} /></button>
+                      <button type="button" className="icon-btn h-8 w-8" onClick={(event) => { event.stopPropagation(); setRoutineForm(routine); }} aria-label="Edit routine"><Icon name="edit" size={14} /></button>
+                      <button type="button" className="icon-btn h-8 w-8 hover:text-rose-500" onClick={(event) => { event.stopPropagation(); setDeletingRoutine(routine); }} aria-label="Delete routine"><Icon name="trash" size={14} /></button>
                     </div>
                   </div>
                   <div className="mt-2 space-y-1">
@@ -770,6 +900,23 @@ export function HabitsPage() {
         />
       )}
       {routineForm && <RoutineForm routine={routineForm} onClose={() => setRoutineForm(null)} onSaved={reloadRoutines} />}
+      {detailHabit && (
+        <HabitDetailModal
+          habit={detailHabit}
+          onClose={() => setDetailHabit(null)}
+          onEdit={() => { setDetailHabit(null); setHabitForm(detailHabit); }}
+          onDelete={() => { setDetailHabit(null); setDeletingHabit(detailHabit); }}
+          onHistory={() => { setDetailHabit(null); setHistoryHabit(detailHabit); }}
+        />
+      )}
+      {detailRoutine && (
+        <RoutineDetailModal
+          routine={detailRoutine}
+          onClose={() => setDetailRoutine(null)}
+          onEdit={() => { setDetailRoutine(null); setRoutineForm(detailRoutine); }}
+          onDelete={() => { setDetailRoutine(null); setDeletingRoutine(detailRoutine); }}
+        />
+      )}
 
       <ConfirmDialog open={Boolean(deletingHabit)} title="Delete habit?" message={`"${deletingHabit?.name ?? ""}" and its history will be removed.`} onClose={() => setDeletingHabit(null)} onConfirm={() => void removeHabit()} />
       <ConfirmDialog open={Boolean(deletingRoutine)} title="Delete routine?" message={`"${deletingRoutine?.name ?? ""}" will be removed.`} onClose={() => setDeletingRoutine(null)} onConfirm={() => void removeRoutine()} />

@@ -220,6 +220,16 @@ export function Badge({ children, className = "" }: { children: ReactNode; class
   return <span className={cn("chip", className)}>{children}</span>;
 }
 
+export function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+  if (children === null || children === undefined || children === "") return null;
+  return (
+    <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] py-2 text-sm last:border-0">
+      <span className="muted shrink-0 pt-0.5 text-[11px] font-semibold uppercase tracking-wide">{label}</span>
+      <span className="min-w-0 text-right font-medium">{children}</span>
+    </div>
+  );
+}
+
 export function Toggle({
   checked,
   onChange,

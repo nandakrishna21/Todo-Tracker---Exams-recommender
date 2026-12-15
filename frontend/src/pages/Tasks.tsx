@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import {
   Badge,
   ConfirmDialog,
+  DetailRow,
   EmptyState,
   ErrorState,
   Field,
@@ -19,6 +20,7 @@ import type { Task, TaskList } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import {
   cn,
+  formatDateTime,
   formatShortDate,
   isPast,
   minutesToHm,
@@ -324,6 +326,91 @@ function TaskForm({
   );
 }
 
+function TaskDetailModal({
+  task,
+  onClose,
+  onEdit,
+  onDelete,
+  onToggleComplete,
+}: {
+  task: Task;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onToggleComplete: () => void;
+}) {
+  const done = task.status === "Completed";
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={task.title}
+      subtitle={task.description || "No description."}
+      wide
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-secondary" onClick={onToggleComplete}>
+            <Icon name="check" size={14} /> {done ? "Reopen" : "Mark complete"}
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      {task.description && (
+        <p className="whitespace-pre-wrap text-sm leading-relaxed">{task.description}</p>
+      )}
+      <div className="mt-2">
+        <DetailRow label="Status">{task.status}</DetailRow>
+        <DetailRow label="Priority">{task.priority}</DetailRow>
+        <DetailRow label="Category">{task.category}</DetailRow>
+        <DetailRow label="Due date">{task.due_date ? formatShortDate(task.due_date) : "—"}</DetailRow>
+        <DetailRow label="Starts">{task.start_at ? formatDateTime(task.start_at) : "—"}</DetailRow>
+        <DetailRow label="Ends">{task.end_at ? formatDateTime(task.end_at) : "—"}</DetailRow>
+        <DetailRow label="Reminder">{task.reminder_at ? formatDateTime(task.reminder_at) : "Not set"}</DetailRow>
+        <DetailRow label="Recurrence">{task.recurrence === "none" ? "One-time" : nextRecurrence(task.recurrence)}</DetailRow>
+        <DetailRow label="Estimate">{task.estimated_minutes ? minutesToHm(task.estimated_minutes) : "—"}</DetailRow>
+        <DetailRow label="Actual">{task.actual_minutes ? minutesToHm(task.actual_minutes) : "—"}</DetailRow>
+        <DetailRow label="Completed">
+          {task.completed_at ? formatDateTime(task.completed_at) : "—"}
+        </DetailRow>
+        {task.tags.length > 0 && (
+          <DetailRow label="Tags">{task.tags.map((tag) => `#${tag}`).join(" ")}</DetailRow>
+        )}
+      </div>
+      {task.notes && (
+        <div className="mt-3 rounded-xl bg-[var(--card-soft)] p-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Notes</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{task.notes}</p>
+        </div>
+      )}
+      {task.subtasks.length > 0 && (
+        <div className="mt-3">
+          <p className="muted mb-1.5 text-[11px] font-bold uppercase tracking-wide">
+            Subtasks ({task.subtasks.filter((sub) => sub.is_done).length}/{task.subtasks.length})
+          </p>
+          <ul className="space-y-1">
+            {task.subtasks.map((sub) => (
+              <li key={sub.id} className="flex items-center gap-2 text-sm">
+                <Icon
+                  name={sub.is_done ? "check-circle" : "circle"}
+                  size={15}
+                  className={sub.is_done ? "text-emerald-500" : "text-[var(--muted)]"}
+                />
+                <span className={sub.is_done ? "line-through opacity-60" : ""}>{sub.title}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function TasksPage() {
   const toast = useToast();
   const [view, setView] = useState<View>("today");
@@ -334,6 +421,7 @@ export function TasksPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [editing, setEditing] = useState<Task | "new" | null>(null);
+const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [deleting, setDeleting] = useState<Task | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
@@ -505,7 +593,7 @@ export function TasksPage() {
               <div
                 key={task.id}
                 className={cn("list-row cursor-pointer", done && "opacity-70")}
-                onClick={() => setEditing(task)}
+                onClick={() => setDetailTask(task)}
               >
                 {selectMode && (
                   <input
@@ -604,6 +692,16 @@ export function TasksPage() {
           task={editing}
           onClose={() => setEditing(null)}
           onSaved={reload}
+        />
+      )}
+
+      {detailTask && (
+        <TaskDetailModal
+          task={detailTask}
+          onClose={() => setDetailTask(null)}
+          onEdit={() => { setDetailTask(null); setEditing(detailTask); }}
+          onDelete={() => { setDetailTask(null); setDeleting(detailTask); }}
+          onToggleComplete={() => { setDetailTask(null); void toggleComplete(detailTask); }}
         />
       )}
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import {
   ConfirmDialog,
+  DetailRow,
   EmptyState,
   ErrorState,
   Field,
@@ -50,6 +51,7 @@ export function TimelinePage() {
   const [followOpen, setFollowOpen] = useState(false);
   const [deleting, setDeleting] = useState<TimelineEntry | null>(null);
   const [pipelineEntry, setPipelineEntry] = useState<TimelineEntry | null>(null);
+  const [detailEntry, setDetailEntry] = useState<TimelineEntry | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   const autoRefreshed = useRef(false);
 
@@ -271,7 +273,9 @@ export function TimelinePage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
-                          <p className={cn("text-sm font-semibold leading-snug", entry.is_read && "text-[var(--muted)]")}>{entry.title}</p>
+                          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setDetailEntry(entry)}>
+                            <p className={cn("text-sm font-semibold leading-snug", entry.is_read && "text-[var(--muted)]")}>{entry.title}</p>
+                          </button>
                           {entry.url && (
                             <a href={entry.url} target="_blank" rel="noreferrer" className="icon-btn h-7 w-7 shrink-0" aria-label="Open link">
                               <Icon name="external" size={13} />
@@ -334,6 +338,63 @@ export function TimelinePage() {
             void refresh();
           }}
         />
+      )}
+      {detailEntry && (
+        <Modal
+          open
+          onClose={() => setDetailEntry(null)}
+          title={detailEntry.title}
+          subtitle={detailEntry.channel_name || (detailEntry.source === "youtube" ? "YouTube" : "Manual update")}
+          wide
+          footer={
+            <>
+              <button type="button" className="btn-ghost text-rose-500" onClick={() => { setDetailEntry(null); setDeleting(detailEntry); }}>
+                <Icon name="trash" size={14} /> Delete
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => { setDetailEntry(null); setPipelineEntry(detailEntry); }}>
+                <Icon name="arrow-right" size={14} /> Pipeline
+              </button>
+              <button type="button" className="btn-primary" onClick={() => { void convertToTask(detailEntry); setDetailEntry(null); }}>
+                <Icon name="plus" size={14} /> Add task
+              </button>
+            </>
+          }
+        >
+          <div>
+            <DetailRow label="Source">{detailEntry.source === "youtube" ? "YouTube" : "Manual"}</DetailRow>
+            {detailEntry.channel_name && <DetailRow label="Channel">{detailEntry.channel_name}</DetailRow>}
+            <DetailRow label="Published">{detailEntry.published_at ? dateLabel(detailEntry.published_at) : "—"}</DetailRow>
+            <DetailRow label="Status">
+              {detailEntry.is_read ? "Read" : "Unread"}{detailEntry.is_saved ? " · Saved" : ""}
+            </DetailRow>
+            {detailEntry.tags.length > 0 && (
+              <DetailRow label="Tags">{detailEntry.tags.map((tag) => `#${tag}`).join(" ")}</DetailRow>
+            )}
+            {detailEntry.url && (
+              <DetailRow label="Link">
+                <a href={detailEntry.url} target="_blank" rel="noreferrer" className="break-all text-[var(--primary)] hover:underline">
+                  {detailEntry.url}
+                </a>
+              </DetailRow>
+            )}
+          </div>
+          {detailEntry.summary ? (
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">{detailEntry.summary}</p>
+          ) : (
+            <p className="muted mt-3 text-sm">No summary saved for this update.</p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <button type="button" className="chip" onClick={() => void updateEntry(detailEntry, { is_saved: !detailEntry.is_saved })}>
+              <Icon name="pin" size={11} /> {detailEntry.is_saved ? "Saved" : "Save"}
+            </button>
+            <button type="button" className="chip" onClick={() => void updateEntry(detailEntry, { is_read: !detailEntry.is_read })}>
+              <Icon name="check" size={11} /> {detailEntry.is_read ? "Mark unread" : "Mark read"}
+            </button>
+            <button type="button" className="chip" onClick={() => { void saveJob(detailEntry); setDetailEntry(null); }}>
+              <Icon name="career" size={11} /> Save job
+            </button>
+          </div>
+        </Modal>
       )}
       {pipelineEntry && (
         <PipelineModal

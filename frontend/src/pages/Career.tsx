@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Icon } from "../components/Icon";
 import {
   ConfirmDialog,
+  DetailRow,
   EmptyState,
   ErrorState,
   Field,
@@ -592,6 +593,168 @@ function MatchCard() {
   );
 }
 
+function JobDetailModal({
+  job,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  job: Job;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${job.job_title}`}
+      subtitle={`${job.company}${job.location ? ` · ${job.location}` : ""}${job.work_mode ? ` · ${job.work_mode}` : ""}`}
+      wide
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      <div>
+        <DetailRow label="Status">{job.status}</DetailRow>
+        <DetailRow label="Company">{job.company}</DetailRow>
+        <DetailRow label="Salary">{job.salary_range || "—"}</DetailRow>
+        <DetailRow label="Applied">{job.application_date ? formatShortDate(job.application_date) : "—"}</DetailRow>
+        <DetailRow label="Follow up">{job.follow_up_date ? formatShortDate(job.follow_up_date) : "Not set"}</DetailRow>
+        <DetailRow label="Recruiter">
+          {[job.recruiter_name, job.recruiter_contact].filter(Boolean).join(" · ") || "—"}
+        </DetailRow>
+        <DetailRow label="Resume version">{job.resume_version || "—"}</DetailRow>
+        {job.job_url && (
+          <DetailRow label="Job link">
+            <a href={job.job_url} target="_blank" rel="noreferrer" className="break-all text-[var(--primary)] hover:underline">
+              {job.job_url}
+            </a>
+          </DetailRow>
+        )}
+      </div>
+      {job.job_description && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Description</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{job.job_description}</p>
+        </div>
+      )}
+      {job.required_skills && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Required skills</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{job.required_skills}</p>
+        </div>
+      )}
+      {job.cover_letter && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Cover letter</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{job.cover_letter}</p>
+        </div>
+      )}
+      {job.notes && (
+        <div className="mt-3 rounded-xl bg-[var(--card-soft)] p-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Notes</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{job.notes}</p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function InterviewDetailModal({
+  interview,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  interview: Interview;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`${interview.company} — ${interview.round}`}
+      subtitle={`${interview.role || "Role not set"} · ${interview.mode}`}
+      wide
+      footer={
+        <>
+          <button type="button" className="btn-ghost text-rose-500" onClick={onDelete}>
+            <Icon name="trash" size={14} /> Delete
+          </button>
+          <button type="button" className="btn-primary" onClick={onEdit}>
+            <Icon name="edit" size={14} /> Edit
+          </button>
+        </>
+      }
+    >
+      <div>
+        <DetailRow label="When">
+          {formatShortDate(interview.interview_date)} at {interview.interview_time || "—"}
+        </DetailRow>
+        <DetailRow label="Status">{interview.status}</DetailRow>
+        <DetailRow label="Result">{interview.result || "Pending"}</DetailRow>
+        <DetailRow label="Interviewer">{interview.interviewer_name || "—"}</DetailRow>
+        <DetailRow label="Contact">{interview.contact_details || "—"}</DetailRow>
+        {interview.meeting_link && (
+          <DetailRow label="Meeting link">
+            <a href={interview.meeting_link} target="_blank" rel="noreferrer" className="break-all text-[var(--primary)] hover:underline">
+              {interview.meeting_link}
+            </a>
+          </DetailRow>
+        )}
+        <DetailRow label="Next round">{interview.next_round_date ? formatShortDate(interview.next_round_date) : "—"}</DetailRow>
+      </div>
+      {interview.preparation_notes && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Preparation</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{interview.preparation_notes}</p>
+        </div>
+      )}
+      {interview.expected_questions && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Expected questions</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{interview.expected_questions}</p>
+        </div>
+      )}
+      {interview.actual_questions && (
+        <div className="mt-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Actual questions</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{interview.actual_questions}</p>
+        </div>
+      )}
+      {interview.feedback && (
+        <div className="mt-3 rounded-xl bg-[var(--card-soft)] p-3">
+          <p className="muted mb-1 text-[11px] font-bold uppercase tracking-wide">Feedback</p>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{interview.feedback}</p>
+        </div>
+      )}
+      {interview.notes.length > 0 && (
+        <div className="mt-3">
+          <p className="muted mb-1.5 text-[11px] font-bold uppercase tracking-wide">Notes</p>
+          <ul className="space-y-1.5">
+            {interview.notes.map((note) => (
+              <li key={note.id} className="rounded-xl bg-[var(--card-soft)] px-3 py-2 text-sm">
+                <span className="whitespace-pre-wrap">{note.content}</span>
+                <span className="muted ml-2 text-[10px]">{formatShortDate(note.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function CareerPage() {
   const toast = useToast();
   const [tab, setTab] = useState<"jobs" | "interviews">("jobs");
@@ -601,6 +764,8 @@ export function CareerPage() {
   const [jobForm, setJobForm] = useState<Job | "new" | null>(null);
   const [interviewForm, setInterviewForm] = useState<Interview | "new" | null>(null);
   const [deletingJob, setDeletingJob] = useState<Job | null>(null);
+  const [detailJob, setDetailJob] = useState<Job | null>(null);
+  const [detailInterview, setDetailInterview] = useState<Interview | null>(null);
   const [deletingInterview, setDeletingInterview] = useState<Interview | null>(null);
   const [noteDraft, setNoteDraft] = useState<Record<number, string>>({});
 
@@ -747,7 +912,7 @@ export function CareerPage() {
                 <div key={job.id} className="card p-3.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold">{job.job_title}</p>
+                      <button type="button" className="block min-w-0 text-left" onClick={() => setDetailJob(job)}><p className="truncate text-sm font-bold">{job.job_title}</p></button>
                       <p className="muted mt-0.5 text-xs">{job.company}{job.location ? ` · ${job.location}` : ""}{job.work_mode ? ` · ${job.work_mode}` : ""}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
@@ -797,7 +962,7 @@ export function CareerPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-sm font-bold">{interview.company}</p>
+                        <button type="button" className="block min-w-0 text-left" onClick={() => setDetailInterview(interview)}><p className="truncate text-sm font-bold">{interview.company}</p></button>
                         <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", statusClass(interview.status))}>{interview.status}</span>
                         {interview.result && <span className="chip">{interview.result}</span>}
                       </div>
@@ -862,6 +1027,22 @@ export function CareerPage() {
 
       {jobForm && <JobForm job={jobForm} onClose={() => setJobForm(null)} onSaved={reloadAll} />}
       {interviewForm && <InterviewForm interview={interviewForm} jobs={jobs} onClose={() => setInterviewForm(null)} onSaved={reloadAll} />}
+      {detailJob && (
+        <JobDetailModal
+          job={detailJob}
+          onClose={() => setDetailJob(null)}
+          onEdit={() => { setDetailJob(null); setJobForm(detailJob); }}
+          onDelete={() => { setDetailJob(null); setDeletingJob(detailJob); }}
+        />
+      )}
+      {detailInterview && (
+        <InterviewDetailModal
+          interview={detailInterview}
+          onClose={() => setDetailInterview(null)}
+          onEdit={() => { setDetailInterview(null); setInterviewForm(detailInterview); }}
+          onDelete={() => { setDetailInterview(null); setDeletingInterview(detailInterview); }}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(deletingJob)}
