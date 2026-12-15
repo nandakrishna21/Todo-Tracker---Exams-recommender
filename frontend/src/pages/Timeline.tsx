@@ -38,12 +38,14 @@ export function TimelinePage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const [channelFilter, setChannelFilter] = useState<number | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 350);
     return () => window.clearTimeout(timer);
   }, [search]);
   const { data, loading, error, reload } = useApi<TimelineList>(
-    `/timeline?status=${filter}${query ? `&q=${encodeURIComponent(query)}` : ""}`,
+    `/timeline?status=${filter}${query ? `&q=${encodeURIComponent(query)}` : ""}${channelFilter ? `&channel_id=${channelFilter}` : ""}`,
   );
   const channelsState = useApi<{ items: TimelineChannel[] }>("/timeline/channels");
   const [refreshing, setRefreshing] = useState(false);
@@ -153,13 +155,29 @@ export function TimelinePage() {
     }
   };
 
-  const groups: { label: string; items: TimelineEntry[] }[] = [];
+  const groups: { key: string; label: string; items: TimelineEntry[]; unread: number }[] = [];
+  const groupIndex = new Map<string, number>();
   for (const entry of data?.items ?? []) {
-    const label = dateLabel(entry.published_at);
-    const last = groups[groups.length - 1];
-    if (last && last.label === label) last.items.push(entry);
-    else groups.push({ label, items: [entry] });
+    const key = entry.channel_id ? `ch-${entry.channel_id}` : "manual";
+    const label = entry.channel_name || "My updates";
+    const existingIndex = groupIndex.get(key);
+    if (existingIndex === undefined) {
+      groupIndex.set(key, groups.length);
+      groups.push({ key, label, items: [entry], unread: entry.is_read ? 0 : 1 });
+    } else {
+      const group = groups[existingIndex];
+      group.items.push(entry);
+      if (!entry.is_read) group.unread += 1;
+    }
   }
+
+  const toggleGroup = (key: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   return (
     <div>
@@ -191,11 +209,37 @@ export function TimelinePage() {
       {channels.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="muted text-[11px] font-semibold uppercase">Following</span>
+          {channelFilter && (
+            <button type="button" className="chip border-[var(--primary)] text-[var(--primary)]" onClick={() => setChannelFilter(null)}>
+              All channels <Icon name="x" size={11} />
+            </button>
+          )}
           {channels.map((channel) => (
-            <span key={channel.id} className="chip flex items-center gap-1.5">
+            <span
+              key={channel.id}
+              className={cn(
+                "chip flex cursor-pointer items-center gap-1.5",
+                channelFilter === channel.id && "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]",
+              )}
+              role="button"
+              tabIndex={0}
+              onClick={() => setChannelFilter((current) => (current === channel.id ? null : channel.id))}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") setChannelFilter((current) => (current === channel.id ? null : channel.id));
+              }}
+              aria-label={`Show updates from ${channel.name}`}
+            >
               <span className={cn("h-1.5 w-1.5 rounded-full", channel.is_active ? "bg-emerald-500" : "bg-[var(--muted)]")} />
               {channel.name}
-              <button type="button" className="text-[var(--muted)] hover:text-rose-500" onClick={() => void unfollow(channel)} aria-label={`Unfollow ${channel.name}`}>
+              <button
+                type="button"
+                className="text-[var(--muted)] hover:text-rose-500"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void unfollow(channel);
+                }}
+                aria-label={`Unfollow ${channel.name}`}
+              >
                 <Icon name="x" size={11} />
               </button>
             </span>
@@ -243,7 +287,7 @@ export function TimelinePage() {
       ) : !data || data.items.length === 0 ? (
         <EmptyState
           icon="clock"
-          title={query ? "No matching updates" : filter === "all" ? "Your timeline is empty" : "Nothing here yet"}
+          title={query ? "No matching updates" : channelFilter ? "Nothing from this channel yet" : filter === "all" ? "Your timeline is empty" : "Nothing here yet"}
           message={
             query
               ? `No updates match “${query}”. Try a different keyword.`
@@ -262,8 +306,35 @@ export function TimelinePage() {
       ) : (
         <div className="space-y-5">
           {groups.map((group) => (
-            <section key={group.label}>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">{group.label}</p>
+            <section key={group.key}>
+              <button
+                type="button"
+                className="mb-2 flex w-full items-center gap-2.5 text-left"
+                onClick={() => toggleGroup(group.key)}
+                aria-expanded={!collapsed.has(group.key)}
+              >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-500/10 text-[11px] font-black text-rose-500">
+                  {group.label.charAt(0).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{group.label}</span>
+                  <span className="muted block text-[11px]">
+                    {group.items.length} update{group.items.length === 1 ? "" : "s"}
+                    {group.unread > 0 ? ` · ${group.unread} unread` : ""}
+                  </span>
+                </span>
+                {group.unread > 0 && (
+                  <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {group.unread > 99 ? "99+" : group.unread}
+                  </span>
+                )}
+                <Icon
+                  name="chevron-down"
+                  size={16}
+                  className={cn("shrink-0 text-[var(--muted)] transition-transform", collapsed.has(group.key) && "-rotate-90")}
+                />
+              </button>
+              {!collapsed.has(group.key) && (
               <ul className="space-y-2">
                 {group.items.map((entry) => (
                   <li key={entry.id} className={cn("card p-3.5", !entry.is_read && "border-[var(--primary)]/40")}>
@@ -315,6 +386,7 @@ export function TimelinePage() {
                   </li>
                 ))}
               </ul>
+              )}
             </section>
           ))}
         </div>

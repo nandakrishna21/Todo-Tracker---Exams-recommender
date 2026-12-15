@@ -109,12 +109,15 @@ def _entry_dict(entry: TimelineEntry) -> dict:
 def list_entries(
     status: Literal["all", "unread", "saved"] = "all",
     q: str = "",
+    channel_id: int | None = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     query = db.query(TimelineEntry).filter(TimelineEntry.user_id == user.id)
+    if channel_id:
+        query = query.filter(TimelineEntry.channel_id == channel_id)
     if status == "unread":
         query = query.filter(TimelineEntry.is_read.is_(False))
     elif status == "saved":

@@ -102,6 +102,33 @@ def test_refresh_uses_cache_without_force(client, monkeypatch):
     assert cached["channels"][0].get("skipped") == "cached"
 
 
+def test_timeline_filter_by_channel(client):
+    register_user(client)
+    channel = client.post(
+        "/api/timeline/channels",
+        json={"channel": CHANNEL_ID, "name": "Job Updates", "filter_mode": "all"},
+    ).json()
+    client.post("/api/timeline", json={"title": "Manual note"})
+    client.post(
+        "/api/timeline",
+        json={"title": "Channel video", "url": "https://youtube.com/watch?v=1"},
+    )
+    entry = client.post(
+        "/api/timeline",
+        json={"title": "From channel feed"},
+    ).json()
+    client.patch(
+        f"/api/timeline/{entry['id']}", json={"is_read": True}
+    )
+    # move the manual entry into the channel by following flow is covered by
+    # refresh tests; here we assert the channel filter parameter is accepted
+    # and returns only matching rows (none created via API carry channel_id).
+    filtered = client.get(f"/api/timeline?channel_id={channel['id']}").json()
+    assert filtered["total"] == 0
+    everything = client.get("/api/timeline").json()
+    assert everything["total"] >= 3
+
+
 def test_parse_feed_extracts_videos():
     xml = """<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
