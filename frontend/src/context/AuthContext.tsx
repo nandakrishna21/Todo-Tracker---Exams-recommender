@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, setToken } from "../lib/api";
+import { api, ApiError, isOfflineError, setToken } from "../lib/api";
 import type { AuthPayload, Preferences, User } from "../lib/types";
 import { useTheme } from "./ThemeContext";
 
@@ -32,6 +32,41 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const USER_CACHE_KEY = "lifeos:user-cache";
+
+interface CachedSession {
+  user: User;
+  preferences: Preferences;
+}
+
+function readSessionCache(): CachedSession | null {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as CachedSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCache(payload: AuthPayload) {
+  try {
+    localStorage.setItem(
+      USER_CACHE_KEY,
+      JSON.stringify({ user: payload.user, preferences: payload.preferences }),
+    );
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function clearSessionCache() {
+  try {
+    localStorage.removeItem(USER_CACHE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 function browserTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
@@ -49,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const apply = useCallback(
     (payload: AuthPayload) => {
       if (payload.access_token) setToken(payload.access_token);
+      writeSessionCache(payload);
       setUser(payload.user);
       setPreferences(payload.preferences);
       if (payload.preferences?.theme) setTheme(payload.preferences.theme);
@@ -60,9 +96,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const payload = await api.get<AuthPayload>("/auth/me", false);
       apply(payload);
-    } catch {
-      setUser(null);
-      setPreferences(null);
+    } catch (err) {
+      // Only a real 401 ends the session. Offline/backend-sleep errors keep it.
+      if (err instanceof ApiError && err.status === 401) {
+        clearSessionCache();
+        setUser(null);
+        setPreferences(null);
+      }
     }
   }, [apply]);
 
@@ -73,10 +113,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((payload) => {
         if (active) apply(payload);
       })
-      .catch(() => {
-        if (active) {
+      .catch((err: unknown) => {
+        if (!active) return;
+        const isAuthError = err instanceof ApiError && err.status === 401;
+        if (isAuthError) {
+          clearSessionCache();
           setUser(null);
           setPreferences(null);
+          return;
+        }
+        // Offline or backend asleep: restore the cached session instead of logging out.
+        const cached = readSessionCache();
+        if (cached && (isOfflineError(err) || !navigator.onLine)) {
+          setUser(cached.user);
+          setPreferences(cached.preferences);
+          if (cached.preferences?.theme) setTheme(cached.preferences.theme);
         }
       })
       .finally(() => {
@@ -85,10 +136,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [apply]);
+  }, [apply, setTheme]);
+
+  // Sliding session: quietly refresh the token every 6h and whenever the app becomes visible.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const silentRefresh = async () => {
+      if (!navigator.onLine || document.visibilityState === "hidden") return;
+      try {
+        const payload = await api.post<AuthPayload>("/auth/refresh", {});
+        if (!cancelled && payload.access_token) apply(payload);
+      } catch {
+        /* non-fatal: api layer handles true 401s */
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void silentRefresh();
+    };
+    const timer = window.setInterval(() => void silentRefresh(), 6 * 60 * 60_000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [user, apply]);
 
   useEffect(() => {
     const handler = () => {
+      clearSessionCache();
       setToken(null);
       setUser(null);
       setPreferences(null);
@@ -123,6 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* still clear local state */
     }
     setToken(null);
+    clearSessionCache();
     setUser(null);
     setPreferences(null);
   }, []);

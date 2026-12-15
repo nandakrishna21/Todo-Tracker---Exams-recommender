@@ -116,7 +116,37 @@ function cacheSet(key: string, data: unknown) {
   }
 }
 
-async function request<T>(path: string, options: RequestOptions = {}, useCache = true): Promise<T> {
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (!getToken()) return false;
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const response = await rawRequest("/auth/refresh", { method: "POST", body: {} });
+        if (!response.ok) return false;
+        const data = (await response.json()) as { access_token?: string };
+        if (data?.access_token) {
+          setToken(data.access_token);
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestOptions = {},
+  useCache = true,
+  retried = false,
+): Promise<T> {
   const method = options.method ?? "GET";
   let response: Response;
   try {
@@ -133,8 +163,18 @@ async function request<T>(path: string, options: RequestOptions = {}, useCache =
   }
 
   if (response.status === 401) {
-    setToken(null);
-    window.dispatchEvent(new Event("lifeos:unauthorized"));
+    const refreshable =
+      !retried &&
+      !path.startsWith("/auth/login") &&
+      !path.startsWith("/auth/register") &&
+      !path.startsWith("/auth/refresh");
+    if (refreshable && (await tryRefreshSession())) {
+      return request<T>(path, options, useCache, true);
+    }
+    if (!path.startsWith("/auth/login") && !path.startsWith("/auth/register")) {
+      setToken(null);
+      window.dispatchEvent(new Event("lifeos:unauthorized"));
+    }
     throw new ApiError(401, "Session expired. Please sign in again.");
   }
 

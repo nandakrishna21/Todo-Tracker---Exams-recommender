@@ -32,11 +32,28 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> int | None:
+def decode_access_token(token: str, verify_exp: bool = True) -> int | None:
     try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[ALGORITHM],
+            options={"verify_exp": verify_exp},
+        )
         return int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
+        return None
+
+
+def decode_access_token_payload(token: str, verify_exp: bool = True) -> dict | None:
+    try:
+        return jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[ALGORITHM],
+            options={"verify_exp": verify_exp},
+        )
+    except jwt.PyJWTError:
         return None
 
 

@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "LifeOS API"
     environment: str = "development"
     secret_key: str = "dev-only-change-me-please-32-characters"
-    access_token_expire_minutes: int = 60 * 24 * 7
+    access_token_expire_minutes: int = 60 * 24 * 30
     cookie_secure: bool = False
     cookie_name: str = "lifeos_token"
     csrf_cookie_name: str = "lifeos_csrf"

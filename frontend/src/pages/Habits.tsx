@@ -17,7 +17,8 @@ import {
   Toggle,
 } from "../components/ui";
 import { useToast } from "../context/ToastContext";
-import { api } from "../lib/api";
+import { api, isOfflineError } from "../lib/api";
+import { enqueueOperation } from "../lib/offline";
 import type { Habit, HabitHistory, HabitList, Routine, TodayRoutine } from "../lib/types";
 import { useApi } from "../lib/useApi";
 import { addDays, cn, formatDateTime, formatShortDate, formatTime12, todayISO, weekdayName } from "../lib/utils";
@@ -695,7 +696,18 @@ export function HabitsPage() {
       toast.success(status === "completed" ? "Habit completed" : "Marked skipped");
       reloadHabits();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not log habit");
+      if (isOfflineError(err)) {
+        enqueueOperation({
+          method: "POST",
+          path: `/habits/${habit.id}/logs`,
+          body: { date: selectedDate, status },
+          label: `Log habit ${habit.name}`,
+        });
+        toast.info("Saved offline. It will sync automatically.");
+        reloadHabits();
+      } else {
+        toast.error(err instanceof Error ? err.message : "Could not log habit");
+      }
     } finally {
       setBusy(null);
     }

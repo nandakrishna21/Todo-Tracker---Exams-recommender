@@ -20,11 +20,13 @@ from ..schemas import (
 from ..security import (
     clear_auth_cookies,
     create_access_token,
+    decode_access_token_payload,
     hash_password,
     new_csrf_token,
     set_auth_cookies,
     verify_password,
 )
+from ..config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -97,6 +99,35 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
 def logout(response: Response):
     clear_auth_cookies(response)
     return {"ok": True}
+
+
+@router.post("/refresh")
+def refresh(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Sliding session: exchange a valid (or just-expired) token for a fresh one."""
+    token = ""
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if not token:
+        token = request.cookies.get(settings.cookie_name, "")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_access_token_payload(token, verify_exp=False)
+    if not payload:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    exp = payload.get("exp")
+    if exp is not None and int(exp) < int(time.time()) - 7 * 86400:
+        raise HTTPException(status_code=401, detail="Session expired. Please sign in again.")
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid session")
+    user = db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="Account unavailable")
+    new_token = create_access_token(user.id)
+    set_auth_cookies(response, new_token, new_csrf_token())
+    return _auth_payload(user, new_token)
 
 
 @router.get("/me")
