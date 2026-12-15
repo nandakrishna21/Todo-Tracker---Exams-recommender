@@ -129,6 +129,34 @@ def test_timeline_filter_by_channel(client):
     assert everything["total"] >= 3
 
 
+def test_timeline_cron_requires_secret_and_refreshes(client, monkeypatch):
+    from app.routers import timeline as timeline_router
+
+    register_user(client)
+    assert client.post("/api/timeline/cron").status_code == 403
+
+    monkeypatch.setattr(timeline_router.settings, "push_cron_secret", "cron-secret")
+    assert client.post("/api/timeline/cron", headers={"x-cron-secret": "wrong"}).status_code == 403
+
+    client.post("/api/timeline/channels", json={"channel": CHANNEL_ID, "name": "Jobs", "filter_mode": "all"})
+    monkeypatch.setattr(
+        youtube,
+        "fetch_channel_videos",
+        lambda channel_id: [
+            {
+                "external_id": "cron-vid",
+                "title": "New job video",
+                "url": "https://youtube.com/watch?v=cron-vid",
+                "published_at": datetime.now(timezone.utc),
+            }
+        ],
+    )
+    result = client.post("/api/timeline/cron", headers={"x-cron-secret": "cron-secret"})
+    assert result.status_code == 200, result.text
+    assert result.json()["added"] == 1
+    assert client.get("/api/timeline").json()["total"] == 1
+
+
 def test_parse_feed_extracts_videos():
     xml = """<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">

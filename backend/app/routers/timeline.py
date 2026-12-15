@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..database import get_db
 from ..deps import get_current_user, owned_or_404, user_today
 from ..models import JobApplication, Task, TimelineChannel, TimelineEntry, User
@@ -219,6 +220,34 @@ def follow_channel(
     db.commit()
     db.refresh(channel)
     return _channel_dict(channel)
+
+
+@router.post("/cron")
+def timeline_cron(
+    x_cron_secret: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Scheduled feed refresh for every user (GitHub Actions cron).
+
+    Uses the same PUSH_CRON_SECRET as the push-reminder cron.
+    """
+    if not settings.push_cron_secret or x_cron_secret != settings.push_cron_secret:
+        raise HTTPException(status_code=403, detail="Invalid cron secret")
+    user_ids = [
+        row[0]
+        for row in db.query(TimelineChannel.user_id)
+        .filter(TimelineChannel.is_active.is_(True))
+        .distinct()
+        .all()
+    ]
+    total_added = 0
+    for user_id in user_ids:
+        user = db.get(User, user_id)
+        if not user:
+            continue
+        result = refresh_timeline(force=False, user=user, db=db)
+        total_added += int(result.get("added") or 0)
+    return {"added": total_added, "users": len(user_ids)}
 
 
 @router.patch("/channels/{channel_row_id}")

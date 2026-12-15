@@ -132,6 +132,7 @@ Reviews return period totals plus a comparison window: tasks (completed/created/
 | GET / POST | `/timeline/channels` |
 | PATCH / DELETE | `/timeline/channels/{channel_row_id}` |
 | POST | `/timeline/refresh?force=` |
+| POST | `/timeline/cron` (`x-cron-secret` header; scheduled server-side refresh for all users) |
 
 Follow YouTube job-update channels by URL, `@handle` or channel ID. Channels default to keyword filtering (job, vacancy, notification, result, admit card, syllabus, …) and can switch to every video. Refresh pulls each channel's RSS feed (`youtube.com/feeds/videos.xml`) and caches results for 30 minutes unless `force=true`; identical videos are never duplicated. The web UI also auto-refreshes once per visit (server-side cache still applies) and shows unread counts in the navigation.
 

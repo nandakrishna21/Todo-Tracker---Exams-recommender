@@ -1,0 +1,16 @@
+name: Refresh timeline feeds
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake backend and refresh followed YouTube channels
+        run: |
+          curl -fsS --max-time 150 -X POST \
+            "${{ vars.API_BASE_URL || 'https://lifeos-api-zl3m.onrender.com' }}/api/timeline/cron" \
+            -H "x-cron-secret: ${{ secrets.PUSH_CRON_SECRET }}"
