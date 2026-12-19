@@ -11,6 +11,8 @@ jobs:
     steps:
       - name: Wake backend and deliver due push reminders
         run: |
-          curl -fsS --max-time 150 -X POST \
+          curl --fail-with-body --silent --show-error \
+            --retry 5 --retry-delay 10 --retry-all-errors \
+            --max-time 150 --request POST \
             "${{ vars.API_BASE_URL || 'https://lifeos-api-x3bf.onrender.com' }}/api/push/cron" \
             -H "x-cron-secret: ${{ secrets.PUSH_CRON_SECRET }}"

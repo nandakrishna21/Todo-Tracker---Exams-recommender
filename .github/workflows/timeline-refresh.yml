@@ -11,6 +11,8 @@ jobs:
     steps:
       - name: Wake backend and refresh followed YouTube channels
         run: |
-          curl -fsS --max-time 150 -X POST \
+          curl --fail-with-body --silent --show-error \
+            --retry 5 --retry-delay 10 --retry-all-errors \
+            --max-time 150 --request POST \
             "${{ vars.API_BASE_URL || 'https://lifeos-api-zl3m.onrender.com' }}/api/timeline/cron" \
             -H "x-cron-secret: ${{ secrets.PUSH_CRON_SECRET }}"
